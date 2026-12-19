@@ -1,0 +1,40 @@
+---
+title: "Cache values between requests"
+sidebarTitle: "Cache"
+description: "Keep values between requests with Legaci's cache, using the database store shared by every worker and server, or the in-process array store."
+keywords: ["cache", "remember", "database cache", "array cache", "increment"]
+---
+
+Type-hint `Legaci\Cache\Cache` to keep values between requests:
+
+```php
+$rates = $cache->remember('exchange-rates', 3600, fn () => $this->bank->rates());
+```
+
+## Methods
+
+| Method | What it does |
+| --- | --- |
+| `get($key, $default)` | Reads a value, or `$default` when it's missing; a stored null reads as missing |
+| `put($key, $value, $seconds)` | Stores a value for that many seconds, or forever without them |
+| `has($key)` | Says whether a value is stored |
+| `forget($key)` | Removes a value |
+| `remember($key, $seconds, $callback)` | Reads a value, or stores what the callback returns |
+| `increment($key, $seconds)` | Counts hits in a window that starts with the first hit, atomically across workers |
+
+Values can be anything serializable. `increment()` is what [rate limits](/security/rate-limits) use.
+
+## Stores
+
+`config/cache.php` picks the store, or `CACHE_STORE` in the starter's `.env`:
+
+| Store | Where values live |
+| --- | --- |
+| `database` | A `cache_entries` table, which the starter's migration creates, so every worker and server shares them. The starter uses it. |
+| `array` | The PHP process. A worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. The default without a config file. |
+
+A class implementing `Legaci\Cache\Store` can replace either.
+
+<Warning>
+Values are stored serialized, so keep the table out of reach of anyone you wouldn't let run code.
+</Warning>

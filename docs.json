@@ -1,0 +1,124 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Legaci",
+  "colors": {
+    "primary": "#16A34A",
+    "light": "#07C983",
+    "dark": "#15803D"
+  },
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "favicon": "/favicon.svg",
+  "navbar": {
+    "links": [
+      {
+        "label": "Packagist",
+        "href": "https://packagist.org/packages/legaci/framework"
+      }
+    ],
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/legaciphp/framework"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/legaciphp"
+    }
+  },
+  "contextual": {
+    "options": ["copy", "view", "chatgpt", "claude", "cursor", "vscode"]
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": [
+          "index",
+          "get-started/installation",
+          "get-started/quickstart",
+          "get-started/structure"
+        ]
+      },
+      {
+        "group": "Build an API",
+        "pages": [
+          "basics/controllers",
+          "basics/input",
+          "basics/output",
+          "basics/errors",
+          "basics/middleware",
+          "basics/services"
+        ]
+      },
+      {
+        "group": "API contract",
+        "pages": [
+          "contract/openapi",
+          "contract/typescript-client",
+          "contract/versioning"
+        ]
+      },
+      {
+        "group": "Database",
+        "pages": [
+          "database/queries",
+          "database/pagination",
+          "database/migrations"
+        ]
+      },
+      {
+        "group": "Security",
+        "pages": [
+          "security/authentication",
+          "security/authorization",
+          "security/rate-limits",
+          "security/cors"
+        ]
+      },
+      {
+        "group": "Features",
+        "pages": [
+          "features/cache",
+          "features/queues",
+          "features/mail",
+          "features/storage",
+          "features/logging"
+        ]
+      },
+      {
+        "group": "Testing",
+        "pages": [
+          "testing/requests",
+          "testing/contract-checks",
+          "testing/worker-isolation"
+        ]
+      },
+      {
+        "group": "Deploy",
+        "pages": [
+          "deploy/deploying",
+          "deploy/workers",
+          "deploy/performance"
+        ]
+      },
+      {
+        "group": "Frontend",
+        "pages": [
+          "frontend/nuxt"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "reference/cli",
+          "reference/upgrading",
+          "reference/changelog"
+        ]
+      }
+    ]
+  }
+}

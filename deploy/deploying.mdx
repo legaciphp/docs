@@ -1,0 +1,55 @@
+---
+title: "Deploy a Legaci API to production"
+sidebarTitle: "Deploying"
+description: "Cache routes with legaci optimize, run migrations, serve the API with FrankenPHP's worker mode or PHP-FPM, and keep a queue worker running."
+keywords: ["deploy", "production", "optimize", "frankenphp", "php-fpm", "queue worker"]
+---
+
+A Legaci API is a PHP app with one entry point, `public/index.php`. It runs under FrankenPHP, in worker or classic mode, and under PHP-FPM.
+
+## On every deploy
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    composer install --no-dev --optimize-autoloader
+    ```
+  </Step>
+  <Step title="Run migrations">
+    ```bash
+    php legaci migrate
+    ```
+  </Step>
+  <Step title="Cache routes">
+    ```bash
+    php legaci optimize
+    ```
+
+    It writes `bootstrap/cache/routes.php`, which holds every discovered controller route and the compiled route matcher, so a request no longer scans your code or compiles routes. OPcache keeps the file in memory. This matters most under PHP-FPM or FrankenPHP's classic mode, where the app boots on every request; on one CPU it roughly tripled throughput for a 64-route app.
+  </Step>
+  <Step title="Restart workers">
+    Restart FrankenPHP's workers and your queue workers, so they load the new code.
+  </Step>
+</Steps>
+
+<Warning>
+While the route cache exists, new or changed controllers aren't picked up, so don't run `optimize` in development, and run `php legaci optimize:clear` if you did. Routes defined in code, such as the health check or a routes file, are still checked against the cache, and the routes recompile when they differ.
+</Warning>
+
+## Serving requests
+
+Run the API under [FrankenPHP](https://frankenphp.dev)'s worker mode, which boots the app once and keeps it in memory:
+
+```bash
+frankenphp php-server --root public --worker public/index.php
+```
+
+`public/index.php` detects worker mode by itself, and the same file still works under PHP-FPM or `php legaci serve`. See [Long-running workers](/deploy/workers) for what changes when the app stays in memory.
+
+## Running queued jobs
+
+Queued jobs wait in the database until a worker runs them, so in production also keep `php legaci queue:work` running under systemd or supervisord. Set `QUEUE_CONNECTION=sync` to run jobs inside the request instead, with no worker. See [Queues](/features/queues).
+
+## Production settings
+
+Set `APP_ENV=production` and `APP_DEBUG=false` in `.env`, so unexpected exceptions' messages stay out of error responses. Set the database, `MAIL_DSN`, and any `JWT_SECRET` there too.

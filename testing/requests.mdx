@@ -1,0 +1,83 @@
+---
+title: "Test your API with HTTP requests"
+sidebarTitle: "HTTP tests"
+description: "Send JSON requests through your Legaci app in PHPUnit, sign in with real tokens, and assert on statuses, JSON, validation errors, and headers."
+keywords: ["testing", "phpunit", "MakesRequests", "actingAs", "assertions", "http tests"]
+---
+
+`Legaci\Testing\MakesRequests` sends JSON requests through the app in PHPUnit and returns responses you can assert on. Run the tests with `composer test`.
+
+## The starter's TestCase
+
+In the starter app, tests extend `Tests\TestCase`. It uses `MakesRequests`, gives each test the app on its own SQLite database with every migration run, and adds `command()` to run a `legaci` command:
+
+```php
+class MeTest extends TestCase
+{
+    public function test_me_answers_with_the_signed_in_user(): void
+    {
+        $this->command('accounts:demo-user');
+
+        $this->actingAs(1)->get('/me')->assertOk()->assertJsonPath('email', 'demo@example.com');
+    }
+}
+```
+
+`make:module` and `make:controller` write a first test for you on this class.
+
+## Using MakesRequests directly
+
+Outside the starter, use the trait and tell it how to build your app:
+
+```php
+use Legaci\Testing\MakesRequests;
+
+class UserTest extends TestCase
+{
+    use MakesRequests;
+
+    protected function createApplication(): Application
+    {
+        return require __DIR__.'/../../bootstrap/app.php';
+    }
+
+    public function test_owners_can_delete_other_users(): void
+    {
+        $this->actingAs(1)->delete('/users/2')->assertNoContent();
+        $this->actingAs(2)->delete('/users/1')->assertForbidden();
+
+        $this->actingAs(1)->get('/users', ['page' => 2])
+            ->assertOk()
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonCount(15, 'data');
+
+        $this->actingAs(1)->post('/users', ['email' => 'nope'])
+            ->assertInvalid(['email' => 'Must be a valid email address.', 'name']);
+    }
+}
+```
+
+## Sending requests
+
+| Method | What it does |
+| --- | --- |
+| `get($uri, $query)`, `post()`, `put()`, `patch()`, `delete()` | Send a request |
+| `actingAs($userId)` | Signs in with a real database token or JWT, so requests go through the same `auth` middleware as in production. With JWTs, `actingAs($id, ['role' => 'admin'])` adds claims. |
+| `withToken()`, `withHeaders()` | Set headers for the rest of the test |
+| `url('invoices.show', ['id' => 7])` | Finds a named route's URL with its domain's and module's prefixes and host, so tests keep working when those change |
+| `fakeFile('me.png', $bytes)` | Makes an upload; `post()` sends a multipart request when the data holds one |
+| `app()` | The app requests go to, for running migrations or inserting rows first |
+
+Every request goes to the same app, which forgets each request's state afterwards, as a worker does.
+
+## Assertions
+
+Responses have `assertOk()`, `assertCreated()`, `assertNoContent()`, `assertUnauthorized()`, `assertForbidden()`, `assertNotFound()`, `assertStatus()`, `assertInvalid()`, `assertJson($subset)`, `assertJsonPath()`, `assertJsonCount()`, and `assertHeader()`, and `json('data.0.name')` reads the body.
+
+`assertInvalid()` takes field names, or field names with the message you expect. A failed assertion prints the request and the response body, so a surprise 422 or 500 shows why.
+
+## Queues and mail in tests
+
+Run what a request queued with `$this->command('queue:work', ['--stop-when-empty' => true])`, and read sent emails with `$this->sentEmails()`. See [Queues](/features/queues) and [Mail](/features/mail).
+
+Every response is also checked against your OpenAPI document. See [Contract checks](/testing/contract-checks).

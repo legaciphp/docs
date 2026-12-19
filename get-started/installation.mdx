@@ -1,0 +1,104 @@
+---
+title: "Install Legaci and create a new API"
+sidebarTitle: "Installation"
+description: "Install the Legaci installer with Composer and create a new API with legaci new, optionally with a Nuxt frontend in the same repository."
+keywords: ["install", "legaci new", "installer", "composer", "create-project", "nuxt"]
+---
+
+The Legaci installer creates new apps from the command line. Install it once with Composer, then run `legaci new` for each app.
+
+## Requirements
+
+- PHP 8.2 or later, with the `pdo_sqlite` extension for the default database
+- [Composer](https://getcomposer.org)
+- Git, unless you pass `--no-git`
+- Node.js 22.22, 24.15, or 26 and later, only for the Nuxt frontend
+
+## Create an API
+
+<Steps>
+  <Step title="Install the installer">
+    ```bash
+    composer global require legaci/installer
+    ```
+
+    Make sure Composer's global `vendor/bin` is on your `PATH`; `composer global config bin-dir --absolute` prints where it is.
+  </Step>
+  <Step title="Create the app">
+    ```bash
+    legaci new shop
+    ```
+
+    This creates the API from [`legaci/legaci`](https://github.com/legaciphp/legaci) in `shop/`, names it "Shop" in `.env`, creates its SQLite database, adds a demo user and prints its password, and makes a first Git commit.
+  </Step>
+  <Step title="Start it">
+    ```bash
+    cd shop && php legaci serve
+    ```
+
+    The API listens on `http://127.0.0.1:8000`. `GET /up` answers `{"status":"ok"}`, and `GET /openapi.json` serves the API's OpenAPI document.
+  </Step>
+</Steps>
+
+## Create an API with a Nuxt frontend
+
+```bash
+legaci new shop --nuxt
+```
+
+This puts the API in `shop/backend` and the [Nuxt starter kit](/frontend/nuxt) in `shop/frontend`, one repository for both. It installs the kit's packages and generates its typed API client from your new API, so `npm run sdk` in `frontend/` regenerates it after you change the API. Start each in its own terminal, then open `http://localhost:3000` and sign in with the demo user:
+
+```bash
+cd shop/backend && php legaci serve
+cd shop/frontend && npm run dev
+```
+
+## Installer options
+
+| Option | What it does |
+| --- | --- |
+| `--nuxt` | Add the Nuxt starter kit, as above |
+| `--dev` | Use the `main` branches of the framework, the starter, and the kit instead of their releases |
+| `--no-git` | Don't start a Git repository |
+| `-v` | Show what Composer and npm print |
+
+`legaci new` makes the app; inside it, `php legaci` is the app's own tool, for `migrate`, `route:list`, `make:module`, and the rest. See the [CLI reference](/reference/cli).
+
+## Without the installer
+
+`composer create-project` creates the same app without naming it, creating its database, or adding the demo user:
+
+```bash
+composer create-project legaci/legaci shop
+cd shop
+php legaci migrate
+php legaci accounts:demo-user
+php legaci serve
+```
+
+`php legaci accounts:demo-user` prints the demo user's email and a new random password each time you run it.
+
+## Try the API
+
+Sign in as the demo user with the password the installer printed. The response holds a bearer token:
+
+```bash
+curl -X POST http://127.0.0.1:8000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "demo@example.com", "password": "<password>"}'
+```
+
+```json
+{
+  "token": "lgc_d2ca315d6e7c7c1be7aff1e1132fce709f51a466",
+  "user": {"id": 1, "name": "Demo User", "email": "demo@example.com", "created_at": "2026-12-19T23:30:23+00:00"}
+}
+```
+
+Send the token to `GET /me` to read the signed-in user, and to `POST /auth/logout` to revoke it:
+
+```bash
+curl http://127.0.0.1:8000/me -H 'Authorization: Bearer lgc_d2ca315d6e7c7c1be7aff1e1132fce709f51a466'
+```
+
+Next, [build your first endpoint](/get-started/quickstart).

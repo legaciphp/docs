@@ -1,0 +1,29 @@
+---
+title: "Log through a PSR-3 logger"
+sidebarTitle: "Logging"
+description: "Log with any PSR-3 logger, write lines or JSON to a file or stderr, and turn on one log entry per request with its route, status, and user."
+keywords: ["logging", "psr-3", "logger", "request logs", "json logs", "monolog"]
+---
+
+Type-hint `Psr\Log\LoggerInterface` to log. Legaci's logger appends one entry per line, fills `{placeholders}` from the context, and logs an exception under `exception` with its class, message, location, and trace:
+
+```php
+$logger->warning('Payment {id} was declined.', ['id' => $payment->id]);
+```
+
+## Configuration
+
+`config/logging.php` sets:
+
+| Key | What it sets |
+| --- | --- |
+| `path` | A file, `storage/logs/legaci.log` by default, or a stream such as `php://stderr` for containers |
+| `format` | `line` for people or `json` for log collectors |
+| `level` | The lowest level kept |
+| `requests` | Whether to log one info entry per request, such as `GET /notes 200 in 3.1 ms`, with its route and user |
+
+Unexpected exceptions are logged at the error level; HTTP errors such as 404s and validation failures are answers, not faults, so they aren't. A log that can't be written goes to PHP's own error log instead of failing the request.
+
+## Another logger
+
+Any other PSR-3 logger, such as Monolog, can replace it by binding `LoggerInterface` in a [service provider](/basics/services).

@@ -1,0 +1,78 @@
+---
+title: "The legaci command-line tool"
+sidebarTitle: "CLI"
+description: "Every built-in legaci command, from serve and migrate to make:module, queue:work, and sdk:typescript, and how to add your own commands."
+keywords: ["cli", "legaci", "commands", "console", "make:module", "migrate", "artisan"]
+---
+
+Each app has its own command-line tool, `php legaci`. `php legaci list` shows every command, and `php legaci help <command>` shows a command's arguments and options. The [installer's](/get-started/installation) `legaci new` is a separate tool that creates apps.
+
+## Built-in commands
+
+### Development
+
+| Command | What it does |
+| --- | --- |
+| `serve` | Serves the app on PHP's development server; `--host` and `--port`, `127.0.0.1:8000` by default |
+| `route:list` | Lists every registered route with its name, action, and middleware |
+| `accounts:demo-user` | Creates a demo user to try the API with, and gives it a new password. From the starter's Accounts module. |
+
+### Generators
+
+| Command | What it does |
+| --- | --- |
+| `make:module Commerce/Billing` | Creates a module in a domain, adds its namespace to `composer.json`, and reloads the autoloader |
+| `make:controller Billing/Invoices/InvoiceController` | Creates a controller in a feature folder, with a test for its route |
+| `make:migration create_invoices` | Creates an empty SQL migration; `--module=Billing` puts it in a module |
+| `modules:check` | Checks that modules use each other only through their `Contracts` and `Events`, and only across domains their domain depends on |
+
+### Database
+
+| Command | What it does |
+| --- | --- |
+| `migrate` | Runs the migrations that haven't run yet; `--module` runs one module's |
+| `migrate:rollback` | Undoes the last `migrate` run; `--step=3` undoes the last three |
+| `db:seed` | Fills the database with each module's development data; `--module` runs one module's |
+
+### Auth
+
+| Command | What it does |
+| --- | --- |
+| `token:create 1` | Issues a token for user 1, of the kind `config('auth.tokens')` picks, and prints it once; `--name` labels a database token |
+
+### Queues
+
+| Command | What it does |
+| --- | --- |
+| `queue:work` | Runs queued jobs until stopped. See [Queues](/features/queues) for its options. |
+| `queue:failed` | Lists the jobs that failed for good |
+| `queue:retry 4 7` | Queues failed jobs again; `all` retries every one |
+
+### API contract
+
+| Command | What it does |
+| --- | --- |
+| `openapi:export` | Prints the OpenAPI document; `--output` writes it to a file, and `--api-version` picks a version |
+| `sdk:typescript` | Prints a typed TypeScript client; `--output` writes it to a file, and `--api-version` picks a version |
+
+### Deployment
+
+| Command | What it does |
+| --- | --- |
+| `optimize` | Caches discovered controllers and compiled routes for faster requests |
+| `optimize:clear` | Removes the route cache |
+
+## Your own commands
+
+Command classes in `app/Console/Commands`, or in a module's `src/Console/Commands`, are discovered automatically:
+
+```php
+class SendReport extends Command
+{
+    protected string $signature = 'report:send {user : The user ID} {--queue=default}';
+
+    public function handle(ReportMailer $mailer): int { /* ... */ }
+}
+```
+
+`handle()` gets its dependencies injected, and returns the exit code.

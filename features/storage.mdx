@@ -1,0 +1,47 @@
+---
+title: "File uploads and storage disks"
+sidebarTitle: "Uploads and storage"
+description: "Accept files as typed input fields, check their real type and size, and store them on local or Flysystem disks such as S3."
+keywords: ["file uploads", "storage", "disk", "flysystem", "s3", "multipart"]
+---
+
+Declare a file like any other input field, and check what it holds:
+
+```php
+final class AvatarInput implements Input
+{
+    public function __construct(
+        #[FileType(['image/png', 'image/jpeg']), MaxFileSize(2048)] public UploadedFile $avatar,
+        #[ListOf(UploadedFile::class), FileType('application/pdf')] public array $attachments = [],
+    ) {}
+}
+
+public function store(AvatarInput $input, Disk $disk): Avatar
+{
+    $path = $disk->putFile('avatars', $input->avatar);   // "avatars/3f9c…e1.png"
+    // …
+}
+```
+
+## Validating files
+
+Files arrive as `multipart/form-data`, with the other fields beside them. `FileType` reads the type from the file's bytes, not its name or the type the client claimed, and takes wildcards such as `image/*`. `MaxFileSize` counts kilobytes. Both take a `message`, and on a list every file must pass. A file sent as JSON, or one PHP couldn't receive whole, such as one over `upload_max_filesize`, fails validation with a message saying why.
+
+The OpenAPI document gives a route with files a `multipart/form-data` body and each file `format: binary`. The TypeScript client takes a `Blob` or `File` for each one and sends a `FormData`. In tests, `$this->fakeFile('me.png', $bytes)` makes an upload, and `post()` sends a multipart request when the data holds one.
+
+## Disks
+
+Type-hint `Legaci\Storage\Disk` for the default disk, or `Legaci\Storage\Storage` and call `disk('s3')` for another. `putFile()` stores an upload under a random name whose extension also comes from its bytes, so `shell.php` holding a PNG is saved as `.png`.
+
+A disk also has `put()`, `get()`, `exists()`, `delete()`, `size()`, `readStream()`, `url()` when its config sets a `url`, and `filesystem()` for the rest of Flysystem.
+
+## Configuring disks
+
+`config/storage.php` names the disks. A `local` disk keeps files under its `root`, `storage/app` by default. Any other disk gives an `adapter` closure that returns a [Flysystem](https://flysystem.thephpleague.com) adapter, so S3, Google Cloud Storage, and SFTP work once their Flysystem package is installed:
+
+```php config/storage.php
+'s3' => [
+    'adapter' => fn () => new AwsS3V3Adapter(new S3Client([...]), env('AWS_BUCKET')),
+    'url' => env('AWS_URL'),
+],
+```

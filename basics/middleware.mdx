@@ -1,0 +1,57 @@
+---
+title: "Middleware for routes, modules, and the whole app"
+sidebarTitle: "Middleware"
+description: "Add middleware to every request, give it an alias with parameters, and apply it to a route, a module, or a domain in a Legaci API."
+keywords: ["middleware", "alias", "pipeline", "auth", "throttle", "can"]
+---
+
+Middleware runs around an action, to check or change the request and the response. Register it in `bootstrap/app.php`:
+
+```php bootstrap/app.php
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->append(TrimStrings::class);
+    $middleware->alias(['role' => EnsureRole::class]);
+})
+```
+
+`append()` runs a middleware on every request, and `alias()` gives one a short name for routes to use.
+
+## Writing middleware
+
+Middleware implements `handle(Request $request, Closure $next, string ...$parameters)`; `'role:admin,editor'` passes `admin` and `editor`.
+
+```php
+final class EnsureRole
+{
+    public function __construct(private Auth $auth)
+    {
+    }
+
+    public function handle(Request $request, Closure $next, string ...$roles): Response
+    {
+        if (! in_array($this->auth->claim('role'), $roles, true)) {
+            abort(403, 'You need another role for this.');
+        }
+
+        return $next($request);
+    }
+}
+```
+
+## Applying middleware
+
+| Where | How |
+| --- | --- |
+| One route | `#[Get('/reports', middleware: ['auth', 'role:admin'])]` |
+| Every route in a module or domain | The `$middleware` property on its `Module` or `Domain` class |
+| Every request | `$middleware->append()` in `bootstrap/app.php` |
+
+## Built-in aliases
+
+| Alias | What it does |
+| --- | --- |
+| `auth` | Requires a valid bearer token. See [Authentication](/security/authentication). |
+| `can:ability` | Requires an ability. See [Authorization](/security/authorization). |
+| `throttle:600,60` | Allows 600 requests per 60 seconds per caller. See [Rate limits](/security/rate-limits). |
+
+CORS isn't middleware: the HTTP kernel handles it before routing, so it also covers errors. See [CORS](/security/cors).

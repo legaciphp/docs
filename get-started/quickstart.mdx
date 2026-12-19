@@ -1,0 +1,297 @@
+---
+title: "Build your first Legaci endpoint"
+sidebarTitle: "Quickstart"
+description: "Add a Notes module to a new Legaci API: a migration, an input class, an output class, a controller, a test, and a generated TypeScript client."
+keywords: ["quickstart", "tutorial", "first endpoint", "module", "controller"]
+---
+
+In this guide you add a Notes module to a new API. Signed-in users write notes and read them back. You'll end with three documented, tested endpoints and a typed client for them.
+
+You need an app created with `legaci new` or `composer create-project legaci/legaci`, with the demo user added. See [Installation](/get-started/installation).
+
+<Steps>
+  <Step title="Create the module">
+    Modules live in business domains. Create a Notes module in a new Workspace domain:
+
+    ```bash
+    php legaci make:module Workspace/Notes
+    ```
+
+    This creates `domains/Workspace/Notes/`, with `src/NotesModule.php`, a first test, and folders for migrations, `Contracts`, and `Events`, and adds the module's namespaces to `composer.json`. The module's routes start with its prefix, `/notes`:
+
+    ```php domains/Workspace/Notes/src/NotesModule.php
+    final class NotesModule extends Module
+    {
+        protected string $prefix = '/notes';
+
+        // ...
+    }
+    ```
+  </Step>
+  <Step title="Add a table">
+    ```bash
+    php legaci make:migration create_notes --module=Notes
+    ```
+
+    Migrations are plain SQL. Fill in the file it created; the part after `-- down` undoes it:
+
+    ```sql domains/Workspace/Notes/database/migrations/2026_12_19_233031_create_notes.sql
+    create table notes (
+        id integer primary key autoincrement,
+        user_id integer not null references users (id) on delete cascade,
+        title varchar(100) not null,
+        body text not null,
+        created_at varchar(32) not null default current_timestamp
+    );
+
+    -- down
+    drop table notes;
+    ```
+
+    Then run it:
+
+    ```bash
+    php legaci migrate
+    ```
+  </Step>
+  <Step title="Describe the request body">
+    An input class describes a request body with its constructor. Legaci builds it from the JSON body and validates it before your action runs:
+
+    ```php domains/Workspace/Notes/src/Notes/CreateNoteInput.php
+    <?php
+
+    namespace Notes\Notes;
+
+    use Legaci\Http\Input;
+    use Legaci\Validation\Rules\Length;
+    use Legaci\Validation\Rules\Trim;
+
+    final class CreateNoteInput implements Input
+    {
+        public function __construct(
+            #[Trim, Length(min: 1, max: 100)]
+            public string $title,
+            #[Length(max: 10000)]
+            public string $body = '',
+        ) {
+        }
+    }
+    ```
+
+    `title` is required because it has no default; `#[Trim]` trims it first, so a blank title counts as missing.
+  </Step>
+  <Step title="Describe the response">
+    An output class is any class with public properties. This one doubles as the shape of a row, so the database layer reads rows straight into it:
+
+    ```php domains/Workspace/Notes/src/Notes/Note.php
+    <?php
+
+    namespace Notes\Notes;
+
+    use DateTimeImmutable;
+
+    final class Note
+    {
+        public function __construct(
+            public int $id,
+            public string $title,
+            public string $body,
+            public DateTimeImmutable $createdAt,
+        ) {
+        }
+    }
+    ```
+  </Step>
+  <Step title="Write the controller">
+    ```bash
+    php legaci make:controller Notes/Notes/NoteController
+    ```
+
+    This creates the controller and a test for it. Replace the controller with three routes. Each route is an attribute on its action, and `middleware: 'auth'` requires a bearer token:
+
+    ```php domains/Workspace/Notes/src/Notes/NoteController.php
+    <?php
+
+    namespace Notes\Notes;
+
+    use Legaci\Auth\Auth;
+    use Legaci\Database\Connection;
+    use Legaci\Pagination\Page;
+    use Legaci\Pagination\PageInput;
+    use Legaci\Routing\Attributes\Get;
+    use Legaci\Routing\Attributes\Post;
+    use Legaci\Validation\Rules\ListOf;
+
+    final class NoteController
+    {
+        public function __construct(private Connection $db, private Auth $auth)
+        {
+        }
+
+        /**
+         * Your notes, newest first.
+         */
+        #[Get('/', name: 'notes.index', middleware: 'auth')]
+        #[ListOf(Note::class)]
+        public function index(PageInput $page): Page
+        {
+            return $this->db->table('notes')
+                ->where('user_id', $this->auth->id())
+                ->orderBy('id', 'desc')
+                ->page($page->page, $page->perPage, Note::class);
+        }
+
+        /**
+         * Write a note.
+         */
+        #[Post('/', name: 'notes.store', middleware: 'auth', status: 201)]
+        public function store(CreateNoteInput $input): Note
+        {
+            $id = $this->db->insert('notes', [
+                'user_id' => $this->auth->id(),
+                'title' => $input->title,
+                'body' => $input->body,
+            ]);
+
+            return $this->show((int) $id);
+        }
+
+        /**
+         * One of your notes.
+         */
+        #[Get('/{id}', name: 'notes.show', middleware: 'auth', where: ['id' => '[0-9]+'], errors: [404])]
+        public function show(int $id): Note
+        {
+            return $this->db->table('notes')
+                ->where('id', $id)
+                ->where('user_id', $this->auth->id())
+                ->fetchOne(Note::class)
+                ?? abort(404, 'Note not found.');
+        }
+    }
+    ```
+
+    `errors: [404]` declares the 404 that `show()` answers itself, so the OpenAPI document and your tests know about it. Check the routes:
+
+    ```bash
+    php legaci route:list
+    ```
+
+    ```text
+      GET      /notes          notes.index   Notes\Notes\NoteController@index    api, auth
+      POST     /notes          notes.store   Notes\Notes\NoteController@store    api, auth
+      GET      /notes/{id}     notes.show    Notes\Notes\NoteController@show     api, auth
+    ```
+  </Step>
+  <Step title="Call it">
+    Start the server with `php legaci serve`, sign in as the demo user to get a token, as in [Try the API](/get-started/installation#try-the-api), and write a note:
+
+    ```bash
+    curl -X POST http://127.0.0.1:8000/notes \
+      -H 'Authorization: Bearer <token>' \
+      -H 'Content-Type: application/json' \
+      -d '{"title": "  First note ", "body": "Written from the quickstart."}'
+    ```
+
+    ```json 201 Created
+    {"id": 1, "title": "First note", "body": "Written from the quickstart.", "created_at": "2026-12-19T23:31:18+00:00"}
+    ```
+
+    The starter sets `field_case` to `snake`, so `createdAt` is `created_at` in JSON. List your notes with `GET /notes?per_page=10`:
+
+    ```json 200 OK
+    {
+      "data": [{"id": 1, "title": "First note", "body": "Written from the quickstart.", "created_at": "2026-12-19T23:31:18+00:00"}],
+      "meta": {"current_page": 1, "last_page": 1, "per_page": 10, "total": 1, "from": 1, "to": 1}
+    }
+    ```
+
+    Errors are [RFC 9457 problems](/basics/errors). A blank title, a missing note, and a missing token answer:
+
+    <CodeGroup>
+
+    ```json 422 Unprocessable Content
+    {"type": "about:blank", "title": "Unprocessable Content", "status": 422, "detail": "The given data was invalid.", "errors": {"title": ["This field is required."]}}
+    ```
+
+    ```json 404 Not Found
+    {"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Note not found."}
+    ```
+
+    ```json 401 Unauthorized
+    {"type": "about:blank", "title": "Unauthorized", "status": 401, "detail": "Unauthenticated."}
+    ```
+
+    </CodeGroup>
+  </Step>
+  <Step title="Test it">
+    Replace the generated test. `actingAs(1)` signs in as user 1 with a real token, and `url()` finds a route by its name:
+
+    ```php domains/Workspace/Notes/tests/Notes/NoteControllerTest.php
+    <?php
+
+    namespace Notes\Tests\Notes;
+
+    use Tests\TestCase;
+
+    class NoteControllerTest extends TestCase
+    {
+        public function test_you_can_write_a_note_and_read_it_back(): void
+        {
+            $this->command('accounts:demo-user');
+
+            $id = $this->actingAs(1)
+                ->post($this->url('notes.store'), ['title' => '  Groceries ', 'body' => 'Milk'])
+                ->assertCreated()
+                ->assertJsonPath('title', 'Groceries')
+                ->json('id');
+
+            $this->actingAs(1)->get($this->url('notes.show', ['id' => $id]))->assertOk()->assertJsonPath('body', 'Milk');
+            $this->actingAs(1)->get($this->url('notes.index'))->assertOk()->assertJsonCount(1, 'data');
+        }
+
+        public function test_a_note_needs_a_title(): void
+        {
+            $this->command('accounts:demo-user');
+
+            $this->actingAs(1)->post($this->url('notes.store'), ['title' => '   '])->assertInvalid(['title']);
+        }
+    }
+    ```
+
+    ```bash
+    composer test
+    ```
+
+    Each test gets its own migrated SQLite database, and every response is also [checked against your OpenAPI document](/testing/contract-checks).
+  </Step>
+  <Step title="Generate the client">
+    The OpenAPI document at `/openapi.json` already lists the three routes, with each doc comment's first paragraph as its summary and the module's name as its tag. Generate a TypeScript client from it:
+
+    ```bash
+    php legaci sdk:typescript --output=sdk/client.ts
+    ```
+
+    ```ts
+    import { Client } from './sdk/client.ts';
+
+    const api = new Client({ baseUrl: 'http://127.0.0.1:8000', headers: { Authorization: `Bearer ${token}` } });
+
+    const note = await api.notesStore({ title: 'From TypeScript' });
+    note.created_at.getFullYear(); // dates arrive as Date objects
+
+    const page = await api.notesIndex({ per_page: 10 });
+    ```
+  </Step>
+</Steps>
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Domains and modules" icon="boxes-stacked" href="/get-started/structure">
+    How modules share code and events, and how `modules:check` keeps them apart.
+  </Card>
+  <Card title="Input classes" icon="list-check" href="/basics/input">
+    Every validation rule, custom messages, nested input, and files.
+  </Card>
+</Columns>

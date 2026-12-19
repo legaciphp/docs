@@ -1,0 +1,102 @@
+---
+title: "Input classes and validation"
+sidebarTitle: "Input and validation"
+description: "Describe request bodies and query strings with typed input classes, validate them with rule attributes, and customise error messages."
+keywords: ["input", "validation", "request body", "rules", "Length", "Email", "Trim", "422"]
+---
+
+An input class describes a request body with its constructor. Type a controller parameter with it, and Legaci builds it from the request and validates it before the method runs:
+
+```php
+use Legaci\Http\Input;
+use Legaci\Validation\Rules\{Email, Length, ListOf};
+
+final class CreateOrderInput implements Input
+{
+    public function __construct(
+        #[Length(min: 2, max: 50)] public string $name,
+        #[Email] public string $email,
+        public AddressInput $address,                                // nested input
+        #[ListOf(LineItemInput::class)] #[Length(min: 1)] public array $items,
+        public Plan $plan = Plan::Free,                               // backed enum
+        public ?DateTimeImmutable $deliverOn = null,                  // ISO 8601
+    ) {
+    }
+}
+
+final class OrderController
+{
+    #[Post('/orders', name: 'orders.store', status: 201)]
+    public function store(CreateOrderInput $order, Orders $orders): OrderOutput
+    {
+        $placed = $orders->place($order);
+
+        return new OrderOutput(id: $placed->id, plan: $placed->plan, placedAt: $placed->createdAt);
+    }
+}
+```
+
+On `GET` and `DELETE` routes, an input class reads the query string instead of the body.
+
+## How fields are read
+
+- A field is required unless it's nullable or has a default.
+- JSON values must already have the right type, while numbers and booleans sent as strings, as in query strings, are converted.
+- Unknown fields are ignored.
+- Nested input classes, lists of them with `#[ListOf]`, backed enums, and ISO 8601 dates are built for you.
+
+## Rules
+
+| Rule | Checks |
+| --- | --- |
+| `Length(min:, max:)` | A string's length, or a list's number of items |
+| `Min(n)` and `Max(n)` | A number's range |
+| `Email` | An email address |
+| `Url` | A URL |
+| `Pattern('/regex/')` | A string against a regular expression |
+| `ListOf(Class::class)` | Every item in a list, built as that class |
+| `FileType` and `MaxFileSize` | An [uploaded file](/features/storage) |
+
+Write your own by implementing `Legaci\Validation\Rules\Rule`.
+
+## Messages, trimming, and required fields
+
+Each rule takes a `message` that replaces its default error. `#[Trim]` trims a string before its rules run, and a value that is blank once trimmed counts as missing. `#[Required]` makes a field required even when it's nullable or has a default, and sets its missing error. `#[WrongType]` sets the error for a value of the wrong type, such as a number sent for a string:
+
+```php
+public function __construct(
+    #[Trim]
+    #[Required(message: 'Write something first.')]
+    #[WrongType(message: 'Send the body as text.')]
+    #[Length(max: 500, message: 'Keep it under 500 characters.')]
+    public string $body,
+) {
+}
+```
+
+## Invalid input
+
+Invalid input ends the request with a 422 [problem](/basics/errors) listing every error by field path:
+
+```json 422 Unprocessable Content
+{
+    "type": "about:blank",
+    "title": "Unprocessable Content",
+    "status": 422,
+    "detail": "The given data was invalid.",
+    "errors": {
+        "email": ["Must be a valid email address."],
+        "items.1.quantity": ["Must be at least 1."]
+    }
+}
+```
+
+A body that isn't valid JSON answers 400.
+
+## Field names
+
+By default, JSON fields use the property names as declared. Set `'field_case' => 'snake'` in `config/app.php` to use snake_case for every input and output class, so `$deliverOn` reads and writes `deliver_on`, and validation errors use the same names. The starter app sets it. `#[Field('zip')]` on a property sets one field's name explicitly. Array keys are data, so they keep their names.
+
+## What it documents
+
+The same class becomes the request body in your [OpenAPI document](/contract/openapi): rules become schema constraints, such as `Length` as `minLength` and `maxLength`, and fields are required exactly when the validator requires them.

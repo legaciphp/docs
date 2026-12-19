@@ -1,0 +1,50 @@
+---
+title: "Authorize actions with abilities"
+sidebarTitle: "Authorization"
+description: "Declare abilities in modules, require them on routes with #[Can], and check them in code with the Gate, with 401 and 403 handled for you."
+keywords: ["authorization", "abilities", "Can", "Gate", "permissions", "403"]
+---
+
+Authentication says who is calling; abilities say what they may do. An ability is a named check that returns `true` to allow. Modules declare theirs next to their event listeners, and routes require them with `#[Can]`:
+
+```php
+final class AccountsModule extends Module
+{
+    protected array $abilities = [
+        'users.delete' => [UserAbilities::class, 'delete'],
+    ];
+}
+
+final class UserAbilities
+{
+    public function delete(User $user, int $id): bool
+    {
+        return $user->owner && $user->id !== $id;
+    }
+}
+
+#[Delete('/users/{id}', middleware: 'auth')]
+#[Can('users.delete')]
+public function destroy(int $id): void
+```
+
+A check receives the signed-in user, matched by type, and the route's parameters by name, and anything else it type-hints from the container, such as `Auth` to read a JWT's claims. A check can also be an invokable class or, through `Gate::define()`, a closure. Ability names are shared across modules, so each must be unique.
+
+## What callers get
+
+A user without the ability gets 403, and a guest gets 401. Repeat `#[Can]` to require several abilities, or put `can:users.delete` in a module's or domain's middleware to guard all its routes. The OpenAPI document lists each route's abilities in its 403 response.
+
+## Checking in code
+
+To decide in code, type-hint `Legaci\Auth\Gate` and call `allows('users.delete', ['id' => $id])` or `authorize(...)`, which throws the same errors:
+
+```php
+public function archive(int $id, Gate $gate): void
+{
+    $gate->authorize('notes.archive', ['id' => $id]);
+
+    // ...
+}
+```
+
+The Gate keeps only the checks and reads the user from each request's `Auth`, so a worker never mixes up callers.

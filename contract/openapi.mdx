@@ -1,0 +1,65 @@
+---
+title: "Generate an OpenAPI document from your code"
+sidebarTitle: "OpenAPI"
+description: "Legaci generates an OpenAPI 3.1 document from your routes, input classes, output classes, and validation rules, so your API docs can't drift."
+keywords: ["openapi", "swagger", "api documentation", "openapi:export", "schema"]
+---
+
+Legaci generates an OpenAPI 3.1 document from your routes, so the docs can't drift from the code. Serve it from a route, or export it:
+
+```php bootstrap/app.php
+->withRouting(controllers: __DIR__.'/../app', openapi: '/openapi.json')
+```
+
+```bash
+php legaci openapi:export --output=openapi.json
+```
+
+The starter app serves it at `/openapi.json`.
+
+## What becomes what
+
+- Input classes become request bodies, or query parameters on GET and DELETE routes.
+- Return types become responses, using the route's status code, or 204 for `void`.
+- Validation rules become schema constraints: `Length` is `minLength` or `minItems`, `Min` is `minimum`, `Email` is `format: email`, and so on.
+- Fields are required exactly when the validator requires them, and names follow `field_case`.
+- Routes that take input also document their 400 and 422 error responses, and routes behind `auth` or `#[Can]` their 401 and 403.
+- Errors an action answers itself, such as `abort(404)`, are declared on its route: `#[Get('/orders/{id}', errors: [404])]`, or `->errors([404])` on a route defined in code.
+- Each operation is tagged with its module (or, under `app/`, its feature folder), named by its route name, and summarised by the first paragraph of the method's doc comment.
+- Errors are described with the `Problem` and `ValidationProblem` schemas, files with `multipart/form-data` bodies, and pages with a schema per item type, such as `NotePage`.
+
+For example, the quickstart's `notes.store` route documents:
+
+```json
+{
+  "operationId": "notes.store",
+  "summary": "Write a note.",
+  "tags": ["Notes"],
+  "responses": ["201", "400", "401", "422"]
+}
+```
+
+and its input class becomes:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 100},
+    "body": {"type": "string", "maxLength": 10000, "default": ""}
+  },
+  "required": ["title"]
+}
+```
+
+## Limits
+
+Some things can't be described from types alone: arrays without `#[ListOf]`, actions without a return type, and custom rules appear as unconstrained schemas.
+
+## Versions
+
+With [API versions](/contract/versioning) on, each version has its own document. `/openapi.json` serves the latest, `/openapi.json?version=v1` an older one, and `php legaci openapi:export --api-version=v1` exports one.
+
+## Keeping it honest
+
+Your tests check every response against this document. See [Contract checks](/testing/contract-checks).

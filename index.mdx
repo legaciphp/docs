@@ -1,0 +1,60 @@
+---
+title: "Legaci: an API-first PHP framework on Symfony components"
+sidebarTitle: "Introduction"
+description: "Build JSON APIs in PHP with typed input and output classes, an OpenAPI document generated from your code, and typed TypeScript clients."
+keywords: ["legaci", "php", "api", "framework", "symfony", "openapi"]
+---
+
+Legaci is an API-first PHP framework built on Symfony components: HttpFoundation for requests and responses, Routing for matching and URL generation, Console for the `legaci` command-line tool, and Dotenv for configuration.
+
+Code is organised by business domain and module, controllers declare their own routes with attributes, and every response and error is JSON by default. There are no facades: classes ask for what they need, and the container injects it.
+
+```php
+final class NoteController
+{
+    #[Post('/notes', name: 'notes.store', middleware: 'auth', status: 201)]
+    public function store(CreateNoteInput $input, Notes $notes): Note
+    {
+        return $notes->write($input);
+    }
+}
+```
+
+That one method gets its request body validated against `CreateNoteInput`, its route documented in your OpenAPI document with the 201, 401, and 422 responses it can give, and a typed `notesStore()` method in your generated TypeScript client.
+
+## Why Legaci
+
+<Columns cols={2}>
+  <Card title="One contract, from types" icon="file-code" href="/contract/openapi">
+    Input and output classes drive validation, the OpenAPI document, and the TypeScript client, so they can't drift apart.
+  </Card>
+  <Card title="Tests check the contract" icon="shield-check" href="/testing/contract-checks">
+    Every response in your tests is checked against your OpenAPI document, so a leaked column or an undocumented 404 fails the build.
+  </Card>
+  <Card title="Modular from day one" icon="boxes-stacked" href="/get-started/structure">
+    Apps are business domains made of modules, with boundaries that `php legaci modules:check` enforces.
+  </Card>
+  <Card title="Fast in worker mode" icon="gauge-high" href="/deploy/performance">
+    Under FrankenPHP's worker mode, Legaci serves more requests per second than a Symfony app tuned for speed.
+  </Card>
+</Columns>
+
+## Packages
+
+| Package | Repository | Contents |
+| --- | --- | --- |
+| `legaci/installer` | [legaciphp/installer](https://github.com/legaciphp/installer) | The `legaci new` command |
+| `legaci/framework` | [legaciphp/framework](https://github.com/legaciphp/framework) | The framework (`Legaci\` namespace) |
+| `legaci/legaci` | [legaciphp/legaci](https://github.com/legaciphp/legaci) | The starter app |
+| Not on Packagist | [legaciphp/nuxt](https://github.com/legaciphp/nuxt) | A Nuxt 4 frontend starter kit: sign-in and a dashboard on the generated TypeScript client |
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Install Legaci" icon="download" href="/get-started/installation">
+    Create a new API with `legaci new`, with or without a Nuxt frontend.
+  </Card>
+  <Card title="Build your first endpoint" icon="rocket" href="/get-started/quickstart">
+    Add a module with a migration, input and output classes, a controller, and a test.
+  </Card>
+</Columns>

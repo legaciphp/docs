@@ -1,0 +1,52 @@
+---
+title: "Authenticate requests with bearer tokens or JWTs"
+sidebarTitle: "Authentication"
+description: "Protect routes with the auth middleware, issue and revoke database tokens, accept JSON Web Tokens, and read the signed-in user in Legaci."
+keywords: ["authentication", "auth", "bearer token", "jwt", "api tokens", "login"]
+---
+
+Put `middleware: 'auth'` on a route to require an `Authorization: Bearer` token; requests without a valid one get 401. Type-hint `Legaci\Auth\Auth` to see who called:
+
+```php
+#[Get('/me', middleware: 'auth')]
+public function me(Auth $auth): User
+{
+    return $auth->user();   // the users row, as config('auth.user')
+}
+```
+
+`Auth` is scoped, so a worker builds a new one for each request and never hands one caller's identity to the next. `id()` and `check()` work without a user class.
+
+## Signing in
+
+The starter's Accounts module signs users in with an email and password:
+
+| Route | What it does |
+| --- | --- |
+| `POST /auth/login` | Takes `{"email": ..., "password": ...}` and returns a bearer token and the user. Limited to ten tries a minute per IP address. |
+| `GET /me` | Returns the user the token belongs to |
+| `POST /auth/logout` | Revokes the token |
+
+`php legaci accounts:demo-user` adds a demo user and prints a new random password, and `php legaci token:create 1` issues a token for user 1 without a password.
+
+## Database tokens
+
+By default, tokens are random strings stored in the database. `Legaci\Auth\Tokens` issues tokens with `issue($userId, $name)`, checks them, and revokes them with `revoke($token)`. A token, such as `lgc_3f9a…`, is shown once; the `api_tokens` table stores only its SHA-256 hash. `php legaci token:create 1 --name=laptop` issues one from the command line. The starter app's first migration creates the `users` and `api_tokens` tables.
+
+## JSON Web Tokens
+
+Set `'tokens' => 'jwt'` in `config/auth.php` and `JWT_SECRET` in `.env`, and the same `auth` middleware accepts JWTs signed with HS256, HS384, or HS512. A token passes when its header names exactly the configured algorithm, its signature matches, its integer `exp` hasn't passed, any `nbf` has, and it has a `sub`. Every signature is checked on every request.
+
+`$auth->id()` is the `sub`, and `$auth->claim('username')` reads any other claim. `Legaci\Auth\Jwt::issue($userId, ['role' => 'admin'])` signs a token, and so does `php legaci token:create 1` in JWT mode. A JWT can't be revoked; it stays valid until it expires.
+
+To accept another kind of token, or to add your own claim rules on top of `Jwt`, implement `Legaci\Auth\TokenVerifier` and set `'tokens'` to its class.
+
+## Failed checks
+
+A failed check throws `Legaci\Auth\AuthenticationException`, rendered as a 401 [problem](/basics/errors). Its `reason` is `missing` (no bearer token), `invalid` (malformed, forged, expired, or unknown), or `claims` (genuine, but with unacceptable claims), so a custom exception handler can word each one.
+
+## In the contract and client
+
+The OpenAPI document marks routes behind `auth` with bearer security and a 401 response. Pass the token to the TypeScript client with `new Client({ baseUrl, headers: { Authorization: 'Bearer ' + token } })`.
+
+In tests, `actingAs($userId)` signs in with a real token. See [HTTP tests](/testing/requests).

@@ -1,0 +1,28 @@
+---
+title: "Rate limit routes per caller"
+sidebarTitle: "Rate limits"
+description: "Limit how often each user or IP address may call a route with #[RateLimit] or the throttle middleware, with standard RateLimit headers and 429 problems."
+keywords: ["rate limit", "throttle", "429", "Retry-After", "RateLimit headers"]
+---
+
+Limit how often each caller may use a route:
+
+```php
+#[Post('/auth/login')]
+#[RateLimit(10, per: 'minute')]
+public function login(LoginInput $input): Session
+```
+
+A caller is the signed-in user, or else the client's IP address, so put a route behind `auth` to count users. `per` takes `second`, `minute`, `hour`, `day`, or a number of seconds, and routes that name the same `bucket` share one count. In a module's or domain's middleware, `throttle:600,60` allows 600 requests per 60 seconds per caller.
+
+## Responses
+
+Every response carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`, the seconds until the window ends. A caller past the limit gets a 429 [problem](/basics/errors) with `Retry-After`, and the OpenAPI document lists the 429.
+
+## Where counts live
+
+Counts live in the [cache](/features/cache), so with the database store every worker and server shares them. Windows line up with the clock. With [API versions](/contract/versioning) on, every version of a route shares its limit.
+
+<Warning>
+Behind a load balancer, tell Symfony which proxies to trust with `Request::setTrustedProxies()`, or every caller counts as the balancer's address.
+</Warning>

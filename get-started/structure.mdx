@@ -1,0 +1,126 @@
+---
+title: "Domains and modules: how a Legaci app is organised"
+sidebarTitle: "Domains and modules"
+description: "A Legaci app is a modular monolith: business domains made of modules, each owning its routes, classes, migrations, and tests, with checked boundaries."
+keywords: ["modular monolith", "domains", "modules", "structure", "modules:check", "events"]
+---
+
+A Legaci app is a set of business domains, and each domain is a set of modules. Each module owns its routes, input and output classes, services, migrations, and tests, and other modules may use only what it publishes. A domain groups related modules, such as Billing and Orders in Commerce, and decides which other domains its modules may depend on. It's still one app and one deploy, but `php legaci modules:check` enforces the boundaries at both levels.
+
+```text
+my-api/
+├── app/                     app-wide wiring only, such as the exception handler
+├── kernel/                  shared foundations any module may use (namespace Kernel\)
+├── domains/
+│   ├── Identity/
+│   │   └── Accounts/
+│   └── Content/
+│       ├── ContentDomain.php    optional: prefix, host, middleware, dependsOn
+│       └── Publishing/
+│           ├── src/                 namespace Publishing\
+│           │   ├── PublishingModule.php
+│           │   ├── Contracts/           what other modules may call
+│           │   ├── Events/              what other modules may listen to
+│           │   └── Posts/               a feature: controller, input, output, service
+│           ├── database/migrations/
+│           └── tests/
+└── bootstrap/app.php        ->withModules()
+```
+
+## The starter app
+
+| Path | Purpose |
+| --- | --- |
+| `domains/Identity/` | The starter's domain, with `IdentityDomain.php` declaring its prefix, host, and the domains it depends on |
+| `domains/Identity/Accounts/` | The starter's module: users, API tokens, sign-in, and `GET /me` |
+| `domains/<Domain>/<Name>/src/` | A module's code (namespace `<Name>\`), with `<Name>Module.php` declaring its prefix, dependencies, and event listeners |
+| `domains/<Domain>/<Name>/database/migrations/` | The module's SQL migrations |
+| `domains/<Domain>/<Name>/tests/` | The module's tests |
+| `kernel/` | Shared foundations any module may use, such as money (namespace `Kernel\`); it may use no module |
+| `app/` | App-wide code only: the status endpoint, commands, and service providers |
+| `bootstrap/app.php` | Configures the application: modules, routing, middleware |
+| `config/` | Config files, read with `config('app.name')` |
+| `public/index.php` | HTTP entry point |
+| `storage/` | Logs, cache, and the SQLite database |
+| `legaci` | The command-line tool: `php legaci list` |
+
+## Domains
+
+A domain may declare itself in `domains/<Name>/<Name>Domain.php`, in namespace `Domains\<Name>`. Its prefix, host, and middleware apply to every module in it, in front of each module's own:
+
+```php domains/Content/ContentDomain.php
+namespace Domains\Content;
+
+use Domains\Identity\IdentityDomain;
+use Legaci\Modules\Domain;
+
+final class ContentDomain extends Domain
+{
+    protected string $prefix = '/content';          // /content/publishing/posts
+    protected ?string $host = null;                 // or serve the whole domain on 'cms.example.com'
+    protected array $dependsOn = [IdentityDomain::class];
+}
+```
+
+A domain without a class has no prefix and depends on no other domain. Module names are namespaces, so each must be unique across domains.
+
+## Modules
+
+A module declares itself in one class:
+
+```php domains/Content/Publishing/src/PublishingModule.php
+namespace Publishing;
+
+use Accounts\AccountsModule;
+use Accounts\Events\UserDeleted;
+use Legaci\Modules\Module;
+
+final class PublishingModule extends Module
+{
+    protected string $prefix = '/publishing';      // URI prefix for its routes
+    protected ?string $host = null;                // or serve it only on 'admin.example.com'
+    protected array $dependsOn = [AccountsModule::class];
+    protected array $listen = [UserDeleted::class => [RemoveTheirPosts::class]];
+
+    public function register(): void
+    {
+        $this->app->singleton(Posts\Posts::class);
+    }
+}
+```
+
+`->withModules()` in `bootstrap/app.php` finds every `domains/<Domain>/<Name>/src/<Name>Module.php`. Legaci then discovers each module's controllers under its domain's and its own prefix and host, runs its migrations with everyone else's in file name order, picks up its commands from `src/Console/Commands`, and tags its operations in the OpenAPI document with the module's name.
+
+A module can also list `$seeders` for [`db:seed`](/database/migrations#seeders) and `$abilities` for [authorization](/security/authorization).
+
+## Checked boundaries
+
+`modules:check` reads the source without running it, and fails when:
+
+- a module uses another module's classes outside `Contracts\` and `Events\`
+- a module uses another's `Contracts\` without listing it in `$dependsOn`
+- a module depends on a module in another domain that its domain doesn't list in `$dependsOn`
+- `kernel/` uses any module
+- modules or domains depend on each other in a cycle
+
+```bash
+php legaci modules:check
+```
+
+Run it in CI next to your tests.
+
+## Events
+
+Events let a module react to another without depending on it, across domains too. Dispatch any object through `Psr\EventDispatcher\EventDispatcherInterface`, and list invokable listener classes in `$listen`. Listeners run in the same request and are built fresh each time, so they're safe in a worker.
+
+## Generators
+
+`php legaci make:module Commerce/Billing` creates the Billing module in the Commerce domain, with a first test in `tests/BillingTest.php` on your `Tests\TestCase` (or on `MakesRequests` when the app has none), and adds its namespaces to `composer.json`.
+
+| Command | Creates |
+| --- | --- |
+| `make:module Commerce/Billing` | The Billing module in the Commerce domain, with a first test |
+| `make:controller Billing/Invoices/InvoiceController` | A controller with a named route, and a test for it in `tests/Invoices/InvoiceControllerTest.php` |
+| `make:migration create_invoices --module=Billing` | A migration in the module |
+
+`migrate --module=Billing` runs only that module's migrations.

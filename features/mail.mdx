@@ -1,0 +1,34 @@
+---
+title: "Send email with Symfony Mailer"
+sidebarTitle: "Mail"
+description: "Send or queue emails through Symfony Mailer with any of its transports, log them in development, and assert on them in tests."
+keywords: ["mail", "email", "symfony mailer", "smtp", "queue mail"]
+---
+
+Type-hint `Legaci\Mail\Mailer` and send a Symfony `Email`:
+
+```php
+use Symfony\Component\Mime\Email;
+
+$mailer->send((new Email())->to($user->email)->subject('Welcome')->text("Hi {$user->name}."));
+$mailer->queue($receipt);   // sent by queue:work instead of in this request
+```
+
+`queue()` sends from a [queue](/features/queues) worker, so a slow or broken mail server never slows a request; while the server is down, the email gets three more tries over about six minutes. An email without a From address gets `mail.from`.
+
+## Transports
+
+`config/mail.php` sets `dsn`, or `MAIL_DSN` in the starter's `.env`:
+
+| DSN | Sends |
+| --- | --- |
+| `log://default` | Nowhere: writes each email to the [log](/features/logging). The default, for development. |
+| `smtp://user:pass@smtp.example.com:587` | Over SMTP |
+| `sendmail://default` | Through sendmail |
+| `array://default` | Nowhere: keeps them in memory, for tests |
+
+Every transport [Symfony Mailer](https://symfony.com/doc/current/mailer.html) supports works too, such as `failover(...)`, or a provider such as `ses+api://...` once its bridge package is installed. In a worker, the SMTP connection stays open across requests.
+
+## In tests
+
+The starter's `phpunit.xml` sets `MAIL_DSN` to `array://default`, so tests send nothing, and `$this->sentEmails()` returns the emails a test sent.

@@ -1,0 +1,32 @@
+---
+title: "Test that requests don't leak into each other"
+sidebarTitle: "Worker isolation"
+description: "Check that one request leaves nothing behind that changes the next, as a long-running FrankenPHP worker would serve them, with ChecksWorkerIsolation."
+keywords: ["worker mode", "leaks", "isolation", "ChecksWorkerIsolation", "frankenphp"]
+---
+
+In [worker mode](/deploy/workers), one app serves many requests, so state one request leaves behind can change the next. `Legaci\Testing\ChecksWorkerIsolation` checks that it doesn't. It sends the second request to a fresh app, then sends both through one shared app as a worker would, and fails if the second request's response differs:
+
+```php
+use Legaci\Testing\ChecksWorkerIsolation;
+
+class IsolationTest extends TestCase
+{
+    use ChecksWorkerIsolation;
+
+    protected function createApplication(): Application
+    {
+        return require __DIR__.'/../../bootstrap/app.php';
+    }
+
+    public function test_users_do_not_see_each_other(): void
+    {
+        $this->assertRequestsAreIsolated(
+            $this->request('/me', ['Authorization' => 'Bearer ada-token']),
+            $this->request('/me', ['Authorization' => 'Bearer grace-token']),
+        );
+    }
+}
+```
+
+Use endpoints with deterministic responses: a timestamp or random ID in the body makes the comparison fail.

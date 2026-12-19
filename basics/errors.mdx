@@ -1,0 +1,58 @@
+---
+title: "Errors as RFC 9457 problem details"
+sidebarTitle: "Errors"
+description: "Every Legaci error is an RFC 9457 problem sent as application/problem+json. Abort with a status, throw typed problems, or customise rendering."
+keywords: ["errors", "problem+json", "RFC 9457", "abort", "exceptions", "404", "422"]
+---
+
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem, sent as `application/problem+json`, so clients handle one shape for every failure:
+
+```json
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Order not found."}
+```
+
+`type` is `about:blank` when the status says it all, and `title` is then the status text. `detail` says what went wrong this time; an unexpected exception's message stays out of it unless `app.debug` is on.
+
+## Ending a request with an error
+
+`abort()` ends a request with a status and a detail:
+
+```php
+return $orders->find($id) ?? abort(404, 'Order not found.');
+```
+
+Declare the statuses an action answers itself on its route, such as `#[Get('/orders/{id}', errors: [404])]`, so the [OpenAPI document](/contract/openapi), the TypeScript client, and [contract checks](/testing/contract-checks) know about them. Statuses from the framework, such as 401 from `auth` and 422 from input, are listed already.
+
+## Problems with their own type
+
+For failures a client should tell apart by more than the status, throw a `Legaci\Http\Exceptions\Problem` with your own type URI, title, and extension members, which sit beside the standard ones:
+
+```php
+throw new Problem(409, 'https://example.com/problems/seat-taken', 'The seat is taken.',
+    detail: 'Seat 14C was booked a moment ago.', extensions: ['seat' => '14C']);
+```
+
+```json 409 Conflict
+{"type": "https://example.com/problems/seat-taken", "title": "The seat is taken.", "status": 409, "detail": "Seat 14C was booked a moment ago.", "seat": "14C"}
+```
+
+## Errors the framework sends
+
+| Status | When |
+| --- | --- |
+| 400 | The body isn't valid JSON |
+| 401 | A route behind `auth` got no valid token |
+| 403 | The user lacks an [ability](/security/authorization) |
+| 404 | No route matches, or an action called `abort(404)` |
+| 422 | [Input](/basics/input) failed validation; the problem has an `errors` object |
+| 429 | The caller passed a [rate limit](/security/rate-limits); the response has `Retry-After` |
+
+## Customising how errors render
+
+To change how errors render, bind a subclass of `Legaci\Core\Exceptions\Handler` in a service provider and override `render()`. A path no route matches throws `Legaci\Http\Exceptions\NoMatchingRouteException` and a body that isn't valid JSON throws `MalformedJsonException`, so your handler can reword them without matching on messages. A failed token check throws `Legaci\Auth\AuthenticationException`, whose `reason` says why; see [Authentication](/security/authentication#failed-checks).
+
+Unexpected exceptions are [logged](/features/logging) at the error level. HTTP errors such as 404s and validation failures are answers, not faults, so they aren't.
+
+## In the TypeScript client
+
+The [TypeScript client](/contract/typescript-client) throws `ValidationError` for a 422, with its `errors`, and `ApiError` for other error statuses, with the problem's `status`, `type`, and body.

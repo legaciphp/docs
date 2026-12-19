@@ -1,0 +1,30 @@
+---
+title: "Contract checks: test responses against your OpenAPI"
+sidebarTitle: "Contract checks"
+description: "Every response in a Legaci test is checked against your OpenAPI document, so leaked fields, wrong types, and undocumented statuses fail the test."
+keywords: ["contract testing", "openapi", "schema validation", "assertMatchesOpenApi"]
+---
+
+Every response a test receives is checked against the app's own [OpenAPI document](/contract/openapi), which the TypeScript client is generated from. The status must be one the matched operation documents, and the body must fit that status's schema: types, required fields, enums, date formats, and nested objects and lists.
+
+Objects may hold only the fields their schema lists, so a column you meant to keep private fails the test instead of reaching clients:
+
+```text
+The response breaks the OpenAPI contract:
+- body.data.0: missing the required field "active".
+- body.data.0.id: expected integer, got string.
+- body.data.0: "password_hash" isn't in the schema.
+```
+
+## What it catches
+
+Because the document is built from your types, most responses match by construction. The check catches what slips past them:
+
+- raw database rows returned where `#[ListOf]` promises a class
+- error statuses the document doesn't list, such as an `abort(404)` without `errors: [404]` on its route
+
+Actions without a return type, or that return a `Response`, document no exact shape, so any body passes, and requests that match no route aren't checked. With [API versions](/contract/versioning) on, a request is checked against the document of the version it called.
+
+## Turning it off
+
+`$this->withoutContractChecks()` turns the checks off for the rest of a test. `assertMatchesOpenApi()` checks one response explicitly, which also works then.

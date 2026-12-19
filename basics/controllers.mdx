@@ -1,0 +1,81 @@
+---
+title: "Controllers and attribute routes"
+sidebarTitle: "Controllers"
+description: "Declare routes with attributes on controller methods, inject route parameters and services, and return arrays, objects, or responses as JSON."
+keywords: ["controllers", "routing", "routes", "attributes", "Get", "Post", "route parameters"]
+---
+
+Any `*Controller.php` class in a module, or under `app/`, can declare routes on its public methods with attributes. There is no routes file to keep in sync.
+
+```php
+namespace Accounts\Users;
+
+use Legaci\Routing\Attributes\Get;
+use Legaci\Routing\Attributes\Post;
+
+final class UserController
+{
+    #[Get('/users/{id}', name: 'users.show', where: ['id' => '[0-9]+'])]
+    public function show(int $id, UserRepository $users): User
+    {
+        return $users->find($id);
+    }
+
+    #[Post('/users', name: 'users.store', middleware: 'auth', status: 201)]
+    public function store(CreateUserInput $input, UserRepository $users): User
+    {
+        return $users->create($input);
+    }
+}
+```
+
+The attributes are `Get`, `Post`, `Put`, `Patch`, and `Delete`. A route's URI starts with its domain's and module's prefixes, so `/users` in a module with the prefix `/accounts` is `/accounts/users`.
+
+## Route options
+
+| Option | What it does |
+| --- | --- |
+| `name` | Names the route, such as `users.show`. The name becomes the OpenAPI operation ID and the TypeScript client's method name (`usersShow`). |
+| `where` | Regular expressions for route parameters, such as `['id' => '[0-9]+']` |
+| `middleware` | Middleware for this route, such as `'auth'` or `['auth', 'role:admin']` |
+| `status` | The success status, such as `201`, used in the response and the OpenAPI document |
+| `errors` | Error statuses the action answers itself, such as `[404]`, so the [OpenAPI document](/contract/openapi) lists them |
+
+## Parameters and return values
+
+Route parameters and container services are injected by name and type. A parameter typed with an [input class](/basics/input) is built from the request and validated before the method runs.
+
+Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404, 'Order not found.')` ends a request with an [error](/basics/errors).
+
+## Turning on discovery
+
+The starter's `bootstrap/app.php` discovers controllers in every module and in `app/`:
+
+```php bootstrap/app.php
+return Application::configure(basePath: dirname(__DIR__))
+    ->withModules()
+    ->withRouting(
+        controllers: __DIR__.'/../app',
+        health: '/up',
+        openapi: '/openapi.json',
+    )
+    ->create();
+```
+
+`health` serves a health check that answers `{"status":"ok"}`, and `openapi` serves the [OpenAPI document](/contract/openapi).
+
+A routes file is optional. Pass `routes: __DIR__.'/../routes/api.php'` and register routes on the `$router` variable it receives. Routes defined in code declare their own error statuses with `->errors([404])`.
+
+## Listing routes
+
+```bash
+php legaci route:list
+```
+
+```text
+  GET      /notes          notes.index   Notes\Notes\NoteController@index    api, auth
+  POST     /notes          notes.store   Notes\Notes\NoteController@store    api, auth
+  GET      /notes/{id}     notes.show    Notes\Notes\NoteController@show     api, auth
+```
+
+In production, run [`php legaci optimize`](/deploy/deploying) to cache discovered routes.

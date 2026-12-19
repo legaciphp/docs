@@ -1,0 +1,29 @@
+---
+title: "Legaci performance against a tuned Symfony app"
+sidebarTitle: "Performance"
+description: "Benchmark results for Legaci and a speed-tuned Symfony 8.2 app under FrankenPHP's worker mode, with how they were measured."
+keywords: ["performance", "benchmark", "requests per second", "symfony", "frankenphp"]
+---
+
+In FrankenPHP's worker mode, Legaci answers more requests per second than a Symfony 8.2 app tuned for speed, while doing more work per request: Symfony's actions decode, validate, and encode by hand, and Legaci's go through typed input classes, validation, and output classes.
+
+| Route | Legaci 0.4 | Symfony 8.2, tuned | Legaci 0.2.0 |
+| --- | --- | --- | --- |
+| `GET /`, a small JSON object | 4,860 req/s | 3,630 req/s | 5,060 req/s |
+| `GET /notes/7`, an output class | 3,950 req/s | 3,260 req/s | 4,400 req/s |
+| `POST /notes`, a validated input class | 3,510 req/s | 3,180 req/s | 3,560 req/s |
+
+## How it was measured
+
+- Each app has the same three routes plus 60 more (Legaci's also has its health check and OpenAPI document).
+- Each runs on one CPU under FrankenPHP 1.14 with PHP 8.5, with `APP_ENV=production` (or `prod`) and an authoritative class map, and Legaci's has run `php legaci optimize`.
+- [wrk](https://github.com/wg/wrk) sends requests over 16 connections from a second CPU for 15 seconds, and each number is the mean of two runs.
+- The machine was a 2-CPU cloud sandbox, so compare the numbers with each other, not with your server.
+
+Between 0.2 and 0.4, the HTTP kernel gained CORS, request logs, and API version headers, which cost 1 to 5 µs per request.
+
+## Getting the most from your server
+
+- Run in [worker mode](/deploy/workers), so the app boots once.
+- Run [`php legaci optimize`](/deploy/deploying) on every deploy; it matters most when the app boots on every request.
+- Install dependencies with `--optimize-autoloader`.

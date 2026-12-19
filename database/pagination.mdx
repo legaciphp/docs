@@ -1,0 +1,36 @@
+---
+title: "Paginate lists with typed pages"
+sidebarTitle: "Pagination"
+description: "Return a Page from an action to send one page of results with metadata, read page and per_page from the query string, and get typed page schemas."
+keywords: ["pagination", "page", "per_page", "PageInput", "ListOf", "meta"]
+---
+
+Return a `Legaci\Pagination\Page` and name its item type with `#[ListOf]`. The OpenAPI document and the TypeScript client then get a precise type for each kind of page, such as `NotePage` with `data: Note[]`:
+
+```php
+#[Get('/notes')]
+#[ListOf(Note::class)]
+public function index(NoteFilters $filters, PageInput $page, Connection $db): Page
+{
+    return $db->fetchPage(Note::class, 'select * from notes where user_id = ? order by id desc', [$filters->userId], $page->page, $page->perPage);
+}
+```
+
+`PageInput` reads `?page=2&per_page=25`, 15 per page by default and at most 100, next to the action's own filters.
+
+## The response
+
+The response holds `data` and `meta` with the current page, last page, items per page, total, and the positions of the first and last items:
+
+```json
+{
+  "data": [{"id": 1, "title": "First note", "body": "Written from the quickstart.", "created_at": "2026-12-19T23:31:18+00:00"}],
+  "meta": {"current_page": 1, "last_page": 1, "per_page": 10, "total": 1, "from": 1, "to": 1}
+}
+```
+
+## Building pages
+
+`fetchPage()` and `selectPage()` on the connection, and `page()` on the [query builder](/database/queries#the-query-builder), count the rows the query matches and fetch only the requested page; give the query an `order by` so pages don't overlap.
+
+`Page::of($items, $total, $page, $perPage)` builds a page from anything, and `$page->map(fn ($row) => ...)` turns its items into others. `#[ListOf]` also types an action that returns a plain array.

@@ -1,0 +1,87 @@
+---
+title: "Query the database with SQL and the query builder"
+sidebarTitle: "Queries"
+description: "Read rows into your own classes with plain SQL, build everyday queries with the query builder, and use transactions on SQLite, MySQL, or Postgres."
+keywords: ["database", "sql", "query builder", "pdo", "transactions", "mysql", "postgres", "sqlite"]
+---
+
+Legaci speaks SQL. `Legaci\Database\Connection` wraps PDO, opens on first use, and reads rows straight into your own classes through their constructors, so the class you read from the database can be the class you return as JSON:
+
+```php
+final class Note
+{
+    public function __construct(
+        public int $id,
+        public string $title,
+        public bool $isPinned,          // from column is_pinned, stored as 0 or 1
+        public DateTimeImmutable $createdAt,
+        public array $tags = [],        // from a JSON column
+    ) {
+    }
+}
+
+#[Get('/notes')]
+#[ListOf(Note::class)]
+public function index(Connection $db, Auth $auth): array
+{
+    return $db->fetch(Note::class, 'select * from notes where user_id = :user order by id desc', ['user' => $auth->id()]);
+}
+```
+
+A parameter reads the column with its own name or its snake_case name, converted to its type: integers, floats, booleans, strings, dates, backed enums, and arrays stored as JSON.
+
+## Connection methods
+
+| Method | Returns |
+| --- | --- |
+| `fetch($class, $sql, $bindings)` | A list of objects of `$class` |
+| `fetchOne($class, $sql, $bindings)` | One object, or `null` |
+| `select($sql, $bindings)` | A list of arrays |
+| `selectOne($sql, $bindings)` | One array, or `null` |
+| `scalar($sql, $bindings)` | One value |
+| `execute($sql, $bindings)` | The number of changed rows |
+| `insert($table, $values)` | The new row's ID |
+
+## Transactions
+
+`transaction(fn ($db) => ...)` commits when the closure returns and rolls back when it throws; a transaction inside another joins it.
+
+```php
+$db->transaction(function (Connection $db) use ($order) {
+    $id = $db->insert('orders', ['user_id' => $order->userId]);
+    $db->execute('update stock set reserved = reserved + 1 where sku = ?', [$order->sku]);
+});
+```
+
+## The query builder
+
+For the everyday filtering, sorting, and writing, `$db->table()` builds the SQL:
+
+```php
+$notes = $db->table('notes')
+    ->where('user_id', $auth->id())
+    ->where('archived_at', null)              // is null
+    ->where('status', ['draft', 'review'])    // in (...)
+    ->orderBy($filters->sort, 'desc')
+    ->page($page->page, $page->perPage, Note::class);
+
+$db->table('notes')->where('id', $id)->update(['title' => $input->title]);
+```
+
+`where()` takes a value, or an operator such as `>`, `like`, or `!=` and a value, and conditions join with `and`; `whereRaw('lower(email) = ?', [$email])` adds one in SQL. A query reads with `get()`, `first()`, `fetch(Note::class)`, `fetchOne()`, `page()`, `value('title')`, `count()`, or `exists()`, takes `select()`, `limit()`, and `offset()`, and writes with `insert()`, `update()`, and `delete()`.
+
+Values are always bound, and column names must be plain names, such as `title` or `notes.title`, so a sort column from a request can't inject SQL. Joins, grouping, and the rest stay plain SQL.
+
+## Databases
+
+`config/database.php` picks the driver:
+
+| Driver | Database |
+| --- | --- |
+| `sqlite` | SQLite, the default, at `storage/database.sqlite` in WAL mode |
+| `mysql` | MySQL or MariaDB |
+| `pgsql` | PostgreSQL |
+
+Legaci's test suite runs the query builder, pages, transactions, migrations, tokens, the cache, and the queue on all three. When SQL differs between them, give a migration [a file per database](/database/migrations#sql-for-each-database).
+
+In a [worker](/deploy/workers), the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.

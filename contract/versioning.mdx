@@ -1,0 +1,50 @@
+---
+title: "Version your API without breaking clients"
+sidebarTitle: "API versions"
+description: "Serve every route under /v1 and /v2, change only the actions that differ, and announce deprecation and sunset dates with standard headers."
+keywords: ["versioning", "api versions", "Since", "Until", "deprecation", "sunset"]
+---
+
+Change an API without breaking the clients already using it. List the versions, oldest first, in `config/app.php`:
+
+```php config/app.php
+'versions' => [
+    'v1' => ['deprecated' => '2026-12-01', 'sunset' => '2027-06-30'],
+    'v2' => [],
+],
+```
+
+Every controller route is then served in every version, under its prefix, as in `/v1/notes` and `/v2/notes`. In an app with a `prefix`, the version comes after it, as in `/api/v2/billing/invoices`. Without versions, routes keep their paths.
+
+## Changing one route
+
+Only the actions that change need a new version:
+
+```php
+#[Get('/notes/{id}', name: 'notes.show'), Until('v1')]
+public function showV1(int $id): NoteV1 { /* ... */ }
+
+#[Get('/notes/{id}', name: 'notes.show'), Since('v2')]
+public function show(int $id): Note { /* ... */ }
+```
+
+`#[Since]` and `#[Until]` go on an action or a whole controller, and name the first and last version a route is in. For a small difference, type-hint `Legaci\Routing\ApiVersion` and check `$version->atLeast('v2')` instead.
+
+## Names and URLs
+
+A versioned route's name starts with its version, as in `v1.notes.show`, and `url('notes.show')` means the latest version's. Routes defined in code, such as the health check, aren't versioned, and every version of a route shares its [rate limit](/security/rate-limits).
+
+## Documents and clients
+
+Each version has its own OpenAPI document and TypeScript client, with the same method names, so moving a client to v2 shows every change as a type error.
+
+| Version | Document | Export |
+| --- | --- | --- |
+| Latest | `/openapi.json` | `php legaci openapi:export` |
+| Older | `/openapi.json?version=v1` | `php legaci openapi:export --api-version=v1` and `sdk:typescript --api-version=v1` |
+
+[Contract checks](/testing/contract-checks) in tests use the document of the version a request called.
+
+## Deprecation and sunset
+
+A version with a `deprecated` date answers with a `Deprecation` header (RFC 9745), and one with a `sunset` date with a `Sunset` header (RFC 8594), on every response, errors included. Its operations are marked deprecated in its document, and its client's methods are marked `@deprecated`, so editors strike them through.

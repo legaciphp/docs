@@ -1,0 +1,70 @@
+---
+title: "Migrations and seeders in plain SQL"
+sidebarTitle: "Migrations and seeders"
+description: "Write migrations as SQL files with down sections, roll them back, add per-database files for MySQL and Postgres, and fill development data with seeders."
+keywords: ["migrations", "migrate", "rollback", "seeders", "db:seed", "sql", "mysql", "postgres"]
+---
+
+Migrations are plain SQL files in `database/migrations` and each module's `database/migrations`, run together in file name order.
+
+```bash
+php legaci make:migration create_notes --module=Notes
+php legaci migrate
+```
+
+`make:migration` creates a file, and `migrate` runs the ones that haven't run yet, creating the SQLite file if it's missing. `migrate --module=Notes` runs only one module's migrations.
+
+## Down sections and rollback
+
+A `-- down` line splits a file into the SQL that migrates and the SQL that undoes it:
+
+```sql
+create table notes (id integer primary key, title text not null);
+
+-- down
+drop table notes;
+```
+
+`php legaci migrate:rollback` undoes the last `migrate` run, newest file first, and `--step=3` undoes the last three. It checks every file first and changes nothing if one has no `-- down` section.
+
+<Note>
+Each file runs in a transaction, but MySQL commits table changes as it goes, so keep one change per file there.
+</Note>
+
+## SQL for each database
+
+When SQL differs between databases, such as `autoincrement` against `auto_increment` or `generated always as identity`, add a file per driver next to the shared name:
+
+```text
+database/migrations/
+├── 2026_12_19_000001_create_jobs.sql          SQLite, and any driver without its own file
+├── 2026_12_19_000001_create_jobs.mysql.sql    MySQL and MariaDB
+└── 2026_12_19_000001_create_jobs.pgsql.sql    PostgreSQL
+```
+
+On each database, the file for its driver (`.sqlite.sql`, `.mysql.sql`, or `.pgsql.sql`) replaces the shared `.sql` file, and the migration is recorded once under the shared name. `migrate` stops before running anything if a migration has files only for other databases. The starter's migrations have MySQL and Postgres files next to their SQLite ones.
+
+## Seeders
+
+Seeders fill a development database. A module lists them, and `php legaci db:seed` runs each one's `run()`, with its dependencies injected, in a transaction:
+
+```php
+final class NotesModule extends Module
+{
+    protected array $dependsOn = [AccountsModule::class];
+
+    protected array $seeders = [Seeders\SampleNotes::class];
+}
+```
+
+```php
+final class SampleNotes
+{
+    public function run(Connection $db): void
+    {
+        $db->insert('notes', ['user_id' => 1, 'title' => 'Welcome', 'body' => 'A sample note.']);
+    }
+}
+```
+
+A module's seeders run after those of the modules it depends on, so they can use the rows those made. `--module=Notes` runs one module's seeders.

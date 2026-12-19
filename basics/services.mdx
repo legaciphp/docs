@@ -1,0 +1,47 @@
+---
+title: "Services and dependency injection"
+sidebarTitle: "Services"
+description: "Legaci's container builds classes and their dependencies without registration. Bind interfaces and shared services in providers; there are no facades."
+keywords: ["container", "dependency injection", "service provider", "singleton", "scoped", "bind"]
+---
+
+The container builds any class and its dependencies without registration. Type-hint what a class needs in its constructor, or in a controller action, and the container passes it in. There are no facades: inject what a class needs.
+
+```php
+final class InvoiceController
+{
+    public function __construct(private Invoices $invoices, private LoggerInterface $logger)
+    {
+    }
+}
+```
+
+## Binding services
+
+Bind interfaces and shared services in a service provider's `register()` method, and list providers in `bootstrap/providers.php`. A module binds its own services in its module class's `register()` method.
+
+| Method | Instances |
+| --- | --- |
+| `bind()` | A new instance each time |
+| `singleton()` | One for the app's lifetime |
+| `scoped()` | One per request |
+
+```php
+final class AppServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->singleton(PriceList::class);
+        $this->app->scoped(CurrentTeam::class);
+        $this->app->bind(PaymentGateway::class, StripeGateway::class);
+    }
+}
+```
+
+<Warning>
+In [worker mode](/deploy/workers), the app stays in memory between requests, and so do singletons. Bind anything that holds per-request data with `scoped()`.
+</Warning>
+
+## Configuration
+
+Config files live in `config/` and read their values from `.env`. Read a value with `config('app.name')`, or type-hint `Legaci\Config\Repository`.
