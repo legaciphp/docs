@@ -1,7 +1,7 @@
 ---
 title: "Trace and measure requests with OpenTelemetry"
 sidebarTitle: "Tracing and metrics"
-description: "Send traces of requests, queries, jobs, webhooks, and scheduled tasks, and request counts and durations, to any OpenTelemetry backend. Off, they cost nothing."
+description: "Send traces of requests, queries, jobs, webhooks, and scheduled tasks, and request, job, and query metrics, to any OpenTelemetry backend. Off, they cost nothing."
 keywords: ["opentelemetry", "otel", "tracing", "traces", "spans", "metrics", "observability", "traceparent", "otlp"]
 ---
 
@@ -37,31 +37,32 @@ Legaci opens these spans:
 | --- | --- | --- |
 | Each request | `GET /notes/{id}` | The method, path, route and its name, and the status |
 | Each query | `SELECT` | The SQL with its placeholders, never the bound values |
+| Queueing a job | `send default` | The queue, the job's class, and its ID |
 | Each queued job | The job's class | The queue, the job's ID, and its attempt |
 | Each webhook delivery | `POST` | The receiver's host, the event, and the status |
 | Each scheduled task | The task's class | Its cron expression |
 
-Requests are server spans, jobs consumer spans, and queries and webhook deliveries client spans. A request continues the trace its caller sent in a `traceparent` header, so a trace started in your frontend or another service carries on through the API. Queries and webhook deliveries nest under the request, job, or task that ran them.
+Requests are server spans, queueing a job is a producer span, running one is a consumer span, and queries and webhook deliveries are client spans. A request continues the trace its caller sent in a `traceparent` header, so a trace started in your frontend or another service carries on through the API. Queries and webhook deliveries nest under the request, job, or task that ran them.
 
 A 5xx response marks the request span as failed and records its exception. A 4xx doesn't, because it's the client's mistake, not a failure of your API. A job or task that throws is marked failed too.
 
-Each job and each scheduled task starts its own trace. Webhook receivers get no `traceparent` header, since they belong to other parties and aren't part of your trace. In a [worker](/deploy/workers), no span outlives the request or job that opened it.
+Each job runs in its own trace, with a link back to the `send` span of the request that queued it, so you can follow it from one to the other. This is what OpenTelemetry's messaging conventions recommend: a webhook retried seven hours later doesn't stretch the original request's trace across seven hours. Each scheduled task also starts its own trace. Webhook receivers get no `traceparent` header, since they belong to other parties and aren't part of your trace. In a [worker](/deploy/workers), no span outlives the request or job that opened it.
 
 ## Metrics
 
-Legaci records the standard `http.server.request.duration` histogram, in seconds. A histogram also counts what it records, so it gives you both request rates and latency percentiles. Each request is recorded with:
+Legaci records three of OpenTelemetry's standard histograms, in seconds. A histogram also counts what it records, so each gives you rates as well as latency percentiles.
 
-| Attribute | Example |
+| Metric | Recorded with |
 | --- | --- |
-| `http.request.method` | `GET` |
-| `http.route` | `/notes/{id}` |
-| `http.response.status_code` | `200` |
-| `url.scheme` | `https` |
-| `error.type` | `500`, on 5xx responses only |
+| `http.server.request.duration` | `http.request.method`, `url.scheme`, `http.response.status_code`, and `http.route`, such as `/notes/{id}` |
+| `messaging.process.duration` | The queue, as `messaging.destination.name`, and `legaci.job.class` |
+| `db.client.operation.duration` | `db.system.name`, `db.namespace`, and `db.operation.name`, such as `SELECT` |
 
-A request that matches no route is recorded without `http.route`. That way bots probing random URLs can't create new metric series.
+Each adds `error.type` on failure: the status code for a 5xx response, and the exception's class for a job that throws or a query that fails.
 
-PHP's SDK exports metrics only when the process ends. Under FrankenPHP's worker mode, a process can run for hours, so the worker exports them itself every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds, 60 seconds by default. It exports after a response is sent, so no client waits for it.
+None of them carry anything that grows without bound. A request that matches no route is recorded without `http.route`, so bots probing random URLs can't create series, and a query is recorded by its operation, never its SQL.
+
+PHP's SDK exports metrics only when the process ends. FrankenPHP workers, `queue:work`, and `schedule:work` can run for hours, so they export metrics themselves every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds, 60 seconds by default, between requests and jobs, so no client waits for it.
 
 ## Cost
 

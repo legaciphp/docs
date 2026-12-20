@@ -107,6 +107,7 @@
         "group": "Deploy",
         "pages": [
           "deploy/deploying",
+          "deploy/health",
           "deploy/workers",
           "deploy/performance"
         ]

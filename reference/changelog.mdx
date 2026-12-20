@@ -7,6 +7,20 @@ keywords: ["changelog", "releases", "versions", "release notes"]
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and the [upgrade guide](/reference/upgrading) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+<Update label="0.9.0" description="2026-12-20">
+
+#### Added
+
+- A [readiness route](/deploy/health): `withRouting(ready: '/ready')` checks the database, the cache store, and Redis when the queue uses it, and answers 503 naming the failing check when one fails. Apps add their own checks with `Health::check()`. The existing `health` route stays the liveness check.
+- A queued job [links to the request that queued it](/features/telemetry#traces): pushing a job with tracing on opens a `send` producer span, and the job's span links back to it.
+- [Job and query metrics](/features/telemetry#metrics): `messaging.process.duration` times each job by queue and class, and `db.client.operation.duration` times each query by operation, both with `error.type` on failures. `queue:work` and `schedule:work` export metrics on `OTEL_METRIC_EXPORT_INTERVAL`, as FrankenPHP workers do.
+
+#### Changed
+
+- With tracing on, jobs are stored with their trace context. Run workers on 0.9 before web servers that write these jobs, since an older worker can't read them; jobs queued with tracing off are stored as before.
+
+</Update>
+
 <Update label="0.8.0" description="2026-12-20">
 
 #### Added

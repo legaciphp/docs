@@ -1,0 +1,71 @@
+---
+title: "Health and readiness checks"
+sidebarTitle: "Health checks"
+description: "Give load balancers and Kubernetes a liveness route and a readiness route that checks the database, cache, and queue, and add checks of your own."
+keywords: ["health check", "readiness", "liveness", "kubernetes", "load balancer", "probe", "/up", "/ready"]
+---
+
+A Legaci API answers two questions that load balancers and orchestrators such as Kubernetes ask:
+
+| Route | Question | When it fails |
+| --- | --- | --- |
+| `/up` | Is this worker alive? | Restart the worker |
+| `/ready` | Can it serve requests right now? | Send traffic elsewhere until it recovers |
+
+Turn both on in `bootstrap/app.php`; the starter does:
+
+```php bootstrap/app.php
+->withRouting(
+    controllers: __DIR__.'/../app',
+    health: '/up',
+    ready: '/ready',
+    openapi: '/openapi.json',
+)
+```
+
+Keep the two apart. Restarting a worker doesn't fix a database that's down, so a liveness probe that checked the database would restart every worker in a loop while the database recovers.
+
+## Liveness: /up
+
+`/up` answers `{"status": "ok"}` whenever PHP can answer at all. It touches nothing else, so it stays fast and cheap however often it's probed.
+
+## Readiness: /ready
+
+`/ready` runs every check and answers 200 when all pass:
+
+```json
+{"status": "ok", "checks": {"database": "ok", "cache": "ok"}}
+```
+
+and 503 when any fails:
+
+```json
+{"status": "failing", "checks": {"database": "ok", "cache": "ok", "payments": "failing"}}
+```
+
+The response names the failing check but not why, since the route is public and an error message can reveal hosts or credentials. The reason goes to the [log](/features/logging), as `Health check [payments] failed: ...`. The response is sent with `Cache-Control: no-store`, so no proxy answers a probe from its cache.
+
+Legaci checks:
+
+| Check | What it does |
+| --- | --- |
+| `database` | Runs `select 1` |
+| `cache` | Writes, reads, and deletes a key in the cache store, such as [Redis](/features/redis) |
+| `queue` | Pings Redis, only when the [queue](/features/queues) uses Redis; a database queue is covered by `database` |
+
+## Your own checks
+
+Add checks in a service provider's `boot()`. A check fails by throwing or returning `false`, and its dependencies are injected, as in an action:
+
+```php
+use Legaci\Health\Health;
+
+public function boot(Health $health): void
+{
+    $health->check('payments', fn (PaymentGateway $gateway) => $gateway->ping());
+}
+```
+
+Check only what the API can't serve requests without. If search is down but everything else works, it's usually better to keep serving and let search fail on its own.
+
+`$health->forget('database')` removes a check, such as for an API with no database, and a check with an existing name replaces it.
