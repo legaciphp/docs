@@ -2,7 +2,7 @@
 title: "Cache values between requests"
 sidebarTitle: "Cache"
 description: "Keep values between requests with Legaci's cache, using the database store shared by every worker and server, or the in-process array store."
-keywords: ["cache", "remember", "database cache", "array cache", "increment"]
+keywords: ["cache", "remember", "database cache", "array cache", "redis cache", "increment"]
 ---
 
 Type-hint `Legaci\Cache\Cache` to keep values between requests:
@@ -31,10 +31,11 @@ Values can be anything serializable. `increment()` is what [rate limits](/securi
 | Store | Where values live |
 | --- | --- |
 | `database` | A `cache_entries` table, which the starter's migration creates, so every worker and server shares them. The starter uses it. |
+| `redis` | [Redis](/features/redis), which every worker and server shares too, and which expires values itself. It suits busy apps. |
 | `array` | The PHP process. A worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. The default without a config file. |
 
-The database store keeps expired rows until something deletes them, so the [scheduler](/features/scheduling) prunes them every hour. A class implementing `Legaci\Cache\Store` can replace either.
+Rate limits and the scheduler's locks work the same on either shared store. The database store keeps expired rows until something deletes them, so the [scheduler](/features/scheduling) prunes them every hour. A class implementing `Legaci\Cache\Store` can replace either.
 
 <Warning>
-Values are stored serialized, so keep the table out of reach of anyone you wouldn't let run code.
+Values are stored serialized, so keep the table, or Redis, out of reach of anyone you wouldn't let run code.
 </Warning>

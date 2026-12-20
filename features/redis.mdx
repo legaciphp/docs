@@ -1,0 +1,61 @@
+---
+title: "Use Redis for the cache and queue"
+sidebarTitle: "Redis"
+description: "Point Legaci at a Redis server with config/redis.php, then keep the cache, rate limits, and queued jobs in Redis instead of the database."
+keywords: ["redis", "phpredis", "cache", "queue", "REDIS_URL", "prefix", "rediss", "TLS"]
+---
+
+The [cache](/features/cache) and the [queue](/features/queues) can keep their data in Redis instead of the database. That takes load off the database on busy apps: [rate limits](/security/rate-limits) and [idempotency keys](/basics/idempotency) hit the cache on every request they cover, and workers check the queue for jobs.
+
+## Setting it up
+
+<Steps>
+  <Step title="Install the phpredis extension">
+    ```bash
+    pecl install redis
+    ```
+
+    Or your package manager's `php-redis`, such as `apt install php8.4-redis`. FrankenPHP's static builds already include it.
+  </Step>
+  <Step title="Point the app at Redis">
+    The starter's `config/redis.php` reads two settings from `.env`:
+
+    ```bash .env
+    REDIS_URL=redis://127.0.0.1:6379
+    REDIS_PREFIX=myapp:
+    ```
+
+    The URL takes a password and a database number, as in `redis://:secret@redis.internal:6379/2`, or `rediss://` for TLS.
+  </Step>
+  <Step title="Choose what uses it">
+    ```bash .env
+    CACHE_STORE=redis
+    QUEUE_CONNECTION=redis
+    ```
+
+    Set either one, or both.
+  </Step>
+</Steps>
+
+## How it behaves
+
+| | In Redis |
+| --- | --- |
+| Cache values | Kept under `cache:`, serialized. Redis expires them itself, so nothing needs pruning. |
+| Counters | `increment()` counts atomically, with the window set by its first hit, as rate limits and the [scheduler's](/features/scheduling) locks need |
+| Queued jobs | Kept under `queues:<name>`. Each job goes to one worker, in order, with delays, retries, and `retry_after` working as with the database |
+| Failed jobs | Still go to the `failed_jobs` table, so `queue:failed` and `queue:retry` work the same |
+
+Every key starts with the prefix, `legaci:` by default, so give each app sharing a Redis server its own. A [worker](/deploy/workers) keeps one connection across requests and jobs, and reconnects when Redis restarts.
+
+<Note>
+A job pushed inside a database transaction reaches Redis only when the transaction commits, and never after a rollback, as with the database queue. So a worker never runs a job before the rows it needs exist.
+</Note>
+
+## Switching an app with jobs waiting
+
+Jobs already in the `jobs` table stay there when you switch `QUEUE_CONNECTION` to `redis`. Let a worker on the database connection finish them first, or run one alongside the Redis workers until the table is empty.
+
+<Warning>
+Values and jobs are stored serialized, so keep Redis out of reach of anyone you wouldn't let run code: bind it to a private network and set a password.
+</Warning>

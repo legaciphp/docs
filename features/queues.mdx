@@ -54,6 +54,8 @@ php legaci queue:retry all
 
 The `database` connection, the default, keeps jobs in a `jobs` table, which the starter's migration creates, so every server shares one queue with no other service to run. A job pushed inside a transaction appears only when the transaction commits. Each job is claimed by one worker. If its worker dies, the job runs again after `queue.retry_after` seconds (90 by default), so keep jobs shorter than that, and make them safe to run twice.
 
+The `redis` connection keeps waiting jobs in [Redis](/features/redis) instead, which takes the polling off the database for busy queues. It works the same way: one worker per claim, delays, retries, `retry_after`, and a job pushed inside a transaction appearing only when it commits. Failed jobs still go to the `failed_jobs` table.
+
 The `sync` connection runs each job at once, inside the request, which suits development and needs no worker.
 
 <Warning>

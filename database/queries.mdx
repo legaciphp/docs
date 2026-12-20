@@ -53,6 +53,12 @@ $db->transaction(function (Connection $db) use ($order) {
 });
 ```
 
+For work outside the database that mustn't happen unless the transaction does, such as a call to another service, use `afterCommit()`. It runs the closure once the outermost transaction commits, drops it on a rollback, and runs it at once outside a transaction:
+
+```php
+$db->afterCommit(fn () => $this->search->index($order));
+```
+
 ## The query builder
 
 For the everyday filtering, sorting, and writing, `$db->table()` builds the SQL:

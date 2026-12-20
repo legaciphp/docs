@@ -87,6 +87,7 @@
           "features/cache",
           "features/queues",
           "features/scheduling",
+          "features/redis",
           "features/mail",
           "features/webhooks",
           "features/storage",
