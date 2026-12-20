@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -153,3 +153,24 @@ Apps without `config/tenancy.php`, and tokens without scopes, work as before. To
 ### Subclasses of Authenticate
 
 `Legaci\Auth\Authenticate`'s constructor takes a third parameter, `Tenancy $tenancy`, so the `auth` middleware can check [tenant membership](/security/multi-tenancy#members-only). If your app extends it with its own constructor, add the parameter and pass it to the parent.
+
+## From 0.12 to 0.13
+
+Require the new version and run `composer update`:
+
+```json composer.json
+"legaci/framework": "^0.13"
+```
+
+Apps without [multi-tenancy](/security/multi-tenancy) need no changes. If you use `legaci/eloquent`, require `^0.2.1`, the first release that allows 0.13.
+
+### Tenants' cache entries and files
+
+While a tenant is set, the cache and disks now keep each tenant's entries and files apart.
+
+- Files written for a tenant on 0.12 are at the disk's root. Move them under `tenants/{id}/`, or read them through `$disk->shared()`.
+- Cache entries written for a tenant on 0.12 read as missing, and rebuild themselves. Values every tenant should see need `$cache->shared()`.
+
+### Subclasses of Throttle
+
+`Legaci\Http\Throttle`'s constructor takes a third parameter, `Tenancy $tenancy`. If your app extends it with its own constructor, add the parameter and pass it to the parent.

@@ -24,6 +24,8 @@ $rates = $cache->remember('exchange-rates', 3600, fn () => $this->bank->rates())
 
 Values can be anything serializable. `increment()` is what [rate limits](/security/rate-limits) use.
 
+With [multi-tenancy](/security/multi-tenancy#cache), each tenant's keys are kept apart while a tenant is set, and `$cache->shared()` reaches the keys every tenant shares.
+
 ## Stores
 
 `config/cache.php` picks the store, or `CACHE_STORE` in the starter's `.env`:

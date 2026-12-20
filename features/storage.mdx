@@ -35,6 +35,8 @@ Type-hint `Legaci\Storage\Disk` for the default disk, or `Legaci\Storage\Storage
 
 A disk also has `put()`, `get()`, `exists()`, `delete()`, `size()`, `readStream()`, `url()` when its config sets a `url`, and `filesystem()` for the rest of Flysystem.
 
+With [multi-tenancy](/security/multi-tenancy#files), each tenant's files are kept under `tenants/{id}/` while a tenant is set, with paths relative to the tenant, and `$disk->shared()` sees the whole disk.
+
 ## Configuring disks
 
 `config/storage.php` names the disks. A `local` disk keeps files under its `root`, `storage/app` by default. Any other disk gives an `adapter` closure that returns a [Flysystem](https://flysystem.thephpleague.com) adapter, so S3, Google Cloud Storage, and SFTP work once their Flysystem package is installed:

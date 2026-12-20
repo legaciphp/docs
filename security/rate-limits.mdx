@@ -15,6 +15,8 @@ public function login(LoginInput $input): Session
 
 A caller is the signed-in user, or else the client's IP address, so put a route behind `auth` to count users. `per` takes `second`, `minute`, `hour`, `day`, or a number of seconds, and routes that name the same `bucket` share one count. In a module's or domain's middleware, `throttle:600,60` allows 600 requests per 60 seconds per caller.
 
+With [multi-tenancy](/security/multi-tenancy#rate-limits), each tenant counts its callers separately, and `by: 'tenant'` counts a whole tenant's requests together.
+
 ## Responses
 
 Every response carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`, the seconds until the window ends. A caller past the limit gets a 429 [problem](/basics/errors) with `Retry-After`, and the OpenAPI document lists the 429.

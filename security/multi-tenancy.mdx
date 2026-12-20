@@ -121,6 +121,62 @@ A [queued job](/features/queues) pushed while a tenant is set runs for the same 
 
 A [long-running worker](/deploy/workers) forgets the tenant after each request and each job.
 
+## Cache, files, rate limits, and schedules
+
+While a tenant is set, the rest of the app belongs to it too. With no tenant set, as on a shared route or in a command, each is the shared one, as before.
+
+### Cache
+
+The [cache](/features/cache) keeps each tenant's keys apart, so Acme's `dashboard` and Globex's are different entries. [Idempotency keys](/basics/idempotency) are per tenant too. For values every tenant shares, such as exchange rates, use `shared()`:
+
+```php
+$cache->put('dashboard', $stats);          // this tenant's
+$cache->shared()->get('exchange-rates');   // everyone's
+```
+
+### Files
+
+A [disk](/features/storage) keeps each tenant's files under `tenants/{id}/`. Paths stay relative to the tenant, so store what `putFile()` returns as it is:
+
+```php
+// Kept at tenants/1/avatars/3f9c….png
+$path = $disk->putFile('avatars', $input->avatar);
+$disk->get($path);
+```
+
+`url()` includes the tenant's directory. `$disk->shared()` is the disk without tenants' directories, and `filesystem()` always sees the whole disk.
+
+<Warning>
+While a tenant is set, a path with a `..` segment throws. Flysystem only stops `..` above the disk's root, so `../2/report.csv` would otherwise reach tenant 2's files.
+</Warning>
+
+### Rate limits
+
+[Rate limits](/security/rate-limits) count each tenant's callers separately. To stop one tenant using more than its share, count all its requests together:
+
+```php
+#[RateLimit(6000, per: 'hour', by: 'tenant')]
+```
+
+In middleware, `throttle:6000,3600,api,tenant` does the same for bucket `api`. Put `tenant` before it, since it needs the tenant.
+
+### Scheduled tasks
+
+A [scheduled task](/features/scheduling) with `eachTenant` runs once for every tenant, in ID order, acting for it:
+
+```php
+#[Scheduled(every: 'day', at: '03:00', eachTenant: true)]
+final class SendDigests
+{
+    public function __invoke(Tenant $tenant): void
+    {
+        // Send this tenant's digest.
+    }
+}
+```
+
+Its queries are that tenant's, and so are the jobs it queues. A tenant whose run fails is logged, and the next one still runs. `schedule:list` marks the task "each tenant", and `$tenancy->all()` lists the tenants for your own loops.
+
 ## In tests
 
 `onTenant()` names the tenant the way `identify` says, by header or subdomain:

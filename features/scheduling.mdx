@@ -50,6 +50,14 @@ A task runs once a minute however many servers run the schedule, and never along
 
 A task that throws is logged, the other tasks still run, and `schedule:run` exits with 1. Hand slow work to a [queue](/features/queues) job, so one task doesn't hold up the rest.
 
+## For each tenant
+
+With [multi-tenancy](/security/multi-tenancy#scheduled-tasks), `eachTenant: true` runs a task once for every tenant, acting for it, and one tenant's failure doesn't stop the rest:
+
+```php
+#[Scheduled(every: 'day', at: '03:00', eachTenant: true)]
+```
+
 ## Built-in tasks
 
 The framework schedules one task itself: every hour, at 17 minutes past, it deletes expired entries from the database cache, such as old [rate limit](/security/rate-limits) counts and [idempotency keys](/basics/idempotency).
