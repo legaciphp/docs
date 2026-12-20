@@ -136,6 +136,26 @@ $db->transaction(function ($db) use ($title) {
 Open each transaction with one API. A transaction opened by one can't nest inside a transaction opened by the other, because each counts its own levels, and PDO refuses the second `beginTransaction()`.
 </Warning>
 
+## Multi-tenancy
+
+Legaci's [multi-tenancy](/security/multi-tenancy) scopes its own query builder, not Eloquent. Give each tenant's model a global scope that reads the current tenant, and fill in `tenant_id` when creating:
+
+```php
+protected static function booted(): void
+{
+    static::addGlobalScope('tenant', function ($query) {
+        $query->where('tenant_id', app(Tenancy::class)->id()
+            ?? throw new LogicException('No tenant.'));
+    });
+
+    static::creating(function (Project $project) {
+        $project->tenant_id ??= app(Tenancy::class)->id();
+    });
+}
+```
+
+Like Legaci's builder, this throws when no tenant is set instead of reading every tenant's rows. `Project::withoutGlobalScope('tenant')` reads across tenants.
+
 ## Workers and telemetry
 
 In a [worker](/deploy/workers), the bridge resets Eloquent's connection after every request. Legaci rolls back a transaction the request left open, and the bridge clears Eloquent's own transaction count, query log, and modified-records flag. Static state on your models, such as a value cached in a static property, is yours to reset, as with any static in a worker.
@@ -144,4 +164,4 @@ With [telemetry](/features/telemetry) on, each model query gets a client span un
 
 ## Versions
 
-`legaci/eloquent` needs PHP 8.2 or later, Laravel's `illuminate/database` 11, 12, or 13, and `legaci/framework` 0.10 or later. Installing it brings in Laravel's `env()` helper, which takes the place of Legaci's. Both read the environment the same way, and the bridge installs the `vlucas/phpdotenv` package that Laravel's version needs.
+`legaci/eloquent` needs PHP 8.2 or later, Laravel's `illuminate/database` 11, 12, or 13, and `legaci/framework` 0.10 to 0.12. Installing it brings in Laravel's `env()` helper, which takes the place of Legaci's. Both read the environment the same way, and the bridge installs the `vlucas/phpdotenv` package that Laravel's version needs.

@@ -104,7 +104,7 @@ $db->table('projects')->withoutTenant()->count();
 ```
 
 <Warning>
-Only the query builder is scoped. Raw SQL through `$db->select()` and `$db->execute()` runs as written, so filter by `tenant_id` yourself there.
+Only the query builder is scoped. Raw SQL through `$db->select()` and `$db->execute()` runs as written, so filter by `tenant_id` yourself there. [Eloquent models](/database/eloquent#multi-tenancy) need a global scope.
 </Warning>
 
 ## Outside requests
