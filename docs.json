@@ -70,7 +70,8 @@
         "pages": [
           "database/queries",
           "database/pagination",
-          "database/migrations"
+          "database/migrations",
+          "database/eloquent"
         ]
       },
       {

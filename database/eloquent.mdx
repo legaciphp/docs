@@ -1,0 +1,143 @@
+---
+title: "Use Eloquent models in a Legaci API"
+sidebarTitle: "Eloquent"
+description: "Add Laravel's Eloquent ORM to a Legaci app with legaci/eloquent: models on Legaci's own connection, typed output classes for the API contract, strict mode against N+1 queries, and worker-safe state."
+keywords: ["eloquent", "orm", "laravel", "models", "active record", "illuminate/database", "n+1", "lazy loading"]
+---
+
+Legaci's own database layer is [SQL and a query builder](/database/queries) that read rows into typed classes. If you'd rather work with [Eloquent](https://laravel.com/docs/eloquent) models, the [`legaci/eloquent`](https://github.com/legaciphp/eloquent) package adds them. Models run on Legaci's own connection, and actions still return typed output classes, so the [OpenAPI document](/contract/openapi), the [TypeScript client](/contract/typescript-client), and [contract checks](/testing/contract-checks) work as before.
+
+## Install it
+
+```bash
+composer require legaci/eloquent
+```
+
+Add the provider in `bootstrap/app.php`:
+
+```php
+return Application::configure(basePath: dirname(__DIR__))
+    ->withModules()
+    ->withProviders([Legaci\Eloquent\EloquentServiceProvider::class])
+    // ...
+    ->create();
+```
+
+There's no separate database config: Eloquent uses `config/database.php` and the same connection, on SQLite, MySQL, or Postgres. [Migrations](/database/migrations) stay Legaci's SQL files.
+
+## Write models as in Laravel
+
+Put a model in the module that owns its table:
+
+```php domains/Workspace/Notes/src/Note.php
+namespace Notes;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Note extends Model
+{
+    protected $guarded = [];
+
+    protected $casts = ['pinned' => 'boolean', 'status' => Status::class];
+
+    public function author(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(Comment::class);
+    }
+}
+```
+
+Use them through their own methods, such as `Note::create()`, `Note::where(...)->get()`, and `$note->save()`. Legaci has no facades, so the bridge sets up no `DB` facade and no global `Capsule`.
+
+## Return output classes, not models
+
+An Eloquent model's fields are read through magic attributes, not declared as PHP types, so Legaci can't describe a model an action returns. Return an [output class](/basics/output) instead, and build it from the model with `Output`:
+
+```php
+use Legaci\Eloquent\Output;
+
+final class NoteData
+{
+    public function __construct(
+        public int $id,
+        public string $title,
+        public bool $pinned,
+        public DateTimeImmutable $createdAt,
+        public ?UserData $author,
+        #[ListOf(CommentData::class)] public array $comments = [],
+    ) {
+    }
+}
+
+final class NoteController
+{
+    #[Get('/notes/{id}', name: 'notes.show', errors: [404])]
+    public function show(int $id): NoteData
+    {
+        return Output::of(NoteData::class, Note::with('author', 'comments')->find($id) ?? abort(404));
+    }
+}
+```
+
+Each constructor parameter reads the attribute with its own name or its snake_case name, so `$createdAt` reads `created_at`. Values go through the model's casts and accessors, then convert to the parameter's type as Legaci's own queries do. A relation the query loaded becomes the parameter's class, or for a collection, a list of the class that `#[ListOf]` names.
+
+`Output` never loads a relation itself, since that would run a query per model. If an output class asks for a relation the query didn't load with `with()`, `Output` throws and names the `with()` to add, unless the parameter has a default, as `$comments` does above.
+
+## Paginate
+
+`Output::page()` turns `paginate()` into a Legaci [`Page`](/database/pagination), and `Output::cursorPage()` turns `cursorPaginate()` into a `CursorPage`. Name the item class with `#[ListOf]` on the action:
+
+```php
+#[Get('/notes', name: 'notes.index')]
+#[ListOf(NoteData::class)]
+public function index(PageInput $page): Page
+{
+    return Output::page(NoteData::class, Note::with('author')->latest()->paginate($page->perPage));
+}
+```
+
+`paginate()` reads `?page=` and `cursorPaginate()` reads `?cursor=` from the request, and `PageInput` or `CursorInput` validates them and documents them in the OpenAPI document. `Output::list()` builds a plain list from any collection.
+
+## Lazy loading throws outside production
+
+Outside production, the bridge turns on Eloquent's strict mode. Lazy loading throws, because reading `$note->author` in a loop runs one query per note. So does reading an attribute the query didn't select, or mass-assigning one that isn't fillable. These mistakes then fail in tests instead of slowing production down. To choose for yourself, set `strict` in `config/eloquent.php`:
+
+```php config/eloquent.php
+return ['strict' => true];
+```
+
+## One connection, shared transactions
+
+Models and Legaci's queries share one PDO, so each sees the other's writes. A model saved inside `$db->transaction()` commits or rolls back with it:
+
+```php
+$db->transaction(function ($db) use ($title) {
+    $note = Note::create(['title' => $title]);
+
+    $db->table('activity')->insert([
+        'note_id' => $note->id,
+        'action' => 'created',
+    ]);
+});
+```
+
+<Warning>
+Open each transaction with one API. A transaction opened by one can't nest inside a transaction opened by the other, because each counts its own levels, and PDO refuses the second `beginTransaction()`.
+</Warning>
+
+## Workers and telemetry
+
+In a [worker](/deploy/workers), the bridge resets Eloquent's connection after every request. Legaci rolls back a transaction the request left open, and the bridge clears Eloquent's own transaction count, query log, and modified-records flag. Static state on your models, such as a value cached in a static property, is yours to reset, as with any static in a worker.
+
+With [telemetry](/features/telemetry) on, each model query gets a client span under the request's span and a `db.client.operation.duration` measurement, with the same attributes as Legaci's own queries. Eloquent doesn't report failed queries, so a failed query's span ends with an error status when the next query starts or the request ends, and records no duration.
+
+## Versions
+
+`legaci/eloquent` needs PHP 8.2 or later, Laravel's `illuminate/database` 11, 12, or 13, and `legaci/framework` 0.10 or later. Installing it brings in Laravel's `env()` helper, which takes the place of Legaci's. Both read the environment the same way, and the bridge installs the `vlucas/phpdotenv` package that Laravel's version needs.

@@ -91,3 +91,5 @@ Values are always bound, and column names must be plain names, such as `title` o
 Legaci's test suite runs the query builder, pages, transactions, migrations, tokens, the cache, and the queue on all three. When SQL differs between them, give a migration [a file per database](/database/migrations#sql-for-each-database).
 
 In a [worker](/deploy/workers), the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
+
+Prefer Eloquent models? The [`legaci/eloquent`](/database/eloquent) package runs them on this same connection.
