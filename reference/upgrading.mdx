@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -113,3 +113,13 @@ Require the new version in your app's `composer.json` and run `composer update`.
 To add the [readiness route](/deploy/health), pass `ready: '/ready'` to `withRouting()` in `bootstrap/app.php`, and point your load balancer's or orchestrator's readiness probe at it. Keep `/up` as the liveness probe.
 
 If [tracing](/features/telemetry) is on, upgrade queue workers before web servers. Jobs queued with tracing on now carry their trace context, and a 0.8 worker can't read them; it would fail them, and `php legaci queue:retry` runs them again once the workers are on 0.9.
+
+## From 0.9 to 0.10
+
+Require the new version in your app's `composer.json` and run `composer update`. Nothing breaks: an action that returned a generator was sent as an empty JSON object before, and now [streams](/basics/streaming) instead.
+
+```json composer.json
+"legaci/framework": "^0.10"
+```
+
+Regenerate your TypeScript client with `php legaci sdk:typescript` to get methods for streaming routes.

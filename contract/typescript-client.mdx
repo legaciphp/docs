@@ -42,6 +42,19 @@ A 422 throws `ValidationError`, with `errors` by field. Other error statuses thr
 
 Date-time fields in responses arrive as `Date` objects, including inside nested objects and lists. Date fields in input accept a `Date`, sent as an ISO 8601 string in UTC, or a string. For a date-only field, such as a delivery day, send a string like `'2026-12-24'`: a `Date` made at local midnight can fall on the previous day in UTC.
 
+## Streams
+
+A [streaming route](/basics/streaming) becomes an async generator of typed events, read as they arrive:
+
+```ts
+for await (const { event, data } of api.importsProgress(3)) {
+    if (event === 'done') break;
+    console.log(data.rows_done);
+}
+```
+
+Each event's data has the type the route names with `#[ListOf]`, with dates revived. Breaking out of the loop closes the connection, which stops the generator on the server. An `error` event throws `ApiError`, as an error status does.
+
 ## Files
 
 For a route that takes [files](/features/storage), the client takes a `Blob` or `File` for each one and sends a `FormData`.

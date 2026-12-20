@@ -1,0 +1,101 @@
+---
+title: "Stream server-sent events from an action"
+sidebarTitle: "Streaming"
+description: "Return a generator to stream server-sent events as they happen, typed in the OpenAPI document and the TypeScript client, with the request's user and services kept until the last event."
+keywords: ["streaming", "server-sent events", "SSE", "text/event-stream", "generator", "yield", "progress", "live updates"]
+---
+
+An action that returns a `Generator` streams [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html). Each value it yields goes out as one event's JSON data as soon as it's yielded, and a string key names the event:
+
+```php domains/Imports/Imports/src/ImportController.php
+use Generator;
+use Legaci\Routing\Attributes\Get;
+use Legaci\Validation\Rules\ListOf;
+
+#[Get('/imports/{id}/progress')]
+#[ListOf(ImportProgress::class)]
+public function progress(int $id, Imports $imports): Generator
+{
+    foreach ($imports->run($id) as $done) {
+        yield 'progress' => new ImportProgress($done);
+    }
+
+    yield 'done' => new ImportProgress($imports->total($id));
+}
+```
+
+The client receives:
+
+```text
+event: progress
+data: {"rows_done":250}
+
+event: done
+data: {"rows_done":1000}
+```
+
+Each event's data is sent like any response body, so [output classes](/basics/output), field-name casing, and dates work as usual. A value yielded without a key is an unnamed event, which browsers' `EventSource` delivers as `message`.
+
+## While it streams
+
+The generator runs while the response is being sent, after the action has returned. Legaci keeps the request's signed-in user, its services, and its [trace span](/features/telemetry) until the last event, and the request's span and duration metric end with the stream. Its [log entry](/features/logging), if you log requests, is written when the stream starts.
+
+The status and headers go out before the generator starts, so an exception it throws can't become an error status. Legaci sends it as an `error` event holding the [problem](/basics/errors) the response would have been, and logs it:
+
+```text
+event: error
+data: {"type":"about:blank","title":"Internal Server Error","status":500}
+```
+
+[Input classes](/basics/input) are validated before the action runs, so invalid input still gets an ordinary 422. For any other error status, such as a 404, check before the stream starts. PHP runs none of a generator function's body until its first event is read, so `abort()` inside it is already too late. Instead, check in an action without `yield` that returns another method's generator:
+
+```php
+#[Get('/imports/{id}/progress')]
+#[ListOf(ImportProgress::class)]
+public function progress(int $id, Imports $imports): Generator
+{
+    $import = $imports->find($id) ?? abort(404, 'Import not found.');
+
+    return $this->events($import, $imports);
+}
+
+private function events(Import $import, Imports $imports): Generator
+{
+    foreach ($imports->run($import) as $done) {
+        yield 'progress' => new ImportProgress($done);
+    }
+}
+```
+
+When the client disconnects, the generator stops at its next `yield`, and its `finally` blocks run, so a lock or file it holds is released.
+
+## In the OpenAPI document
+
+`#[ListOf]` names the type of each event's data. The operation is documented as `text/event-stream`, with that type under `x-item-schema`, which mirrors the `itemSchema` OpenAPI 3.2 adds for streams.
+
+## In the TypeScript client
+
+The [TypeScript client](/contract/typescript-client) turns a streaming route into an async generator of typed events, read as they arrive:
+
+```ts
+for await (const { event, data } of api.importsProgress(3)) {
+    if (event === 'done') break;
+    console.log(data.rows_done);
+}
+```
+
+Breaking out of the loop closes the connection, which stops the generator on the server. An `error` event throws `ApiError`.
+
+## In tests
+
+`events()` returns each event's name and decoded data, and [contract checks](/testing/contract-checks) validate each event's data against `#[ListOf]`'s type and fail on an `error` event:
+
+```php
+$events = $this->get('/imports/3/progress')->assertOk()->events();
+
+$this->assertSame(['event' => 'done', 'data' => ['rows_done' => 1000]], end($events));
+```
+
+## Workers
+
+A stream holds a worker for as long as it runs. Under FrankenPHP's [worker mode](/deploy/workers), give long-lived streams enough workers of their own, or keep streams short and let clients reconnect.

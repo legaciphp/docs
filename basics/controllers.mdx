@@ -45,7 +45,7 @@ The attributes are `Get`, `Post`, `Put`, `Patch`, and `Delete`. A route's URI st
 
 Route parameters and container services are injected by name and type. A parameter typed with an [input class](/basics/input) is built from the request and validated before the method runs.
 
-Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), or any Symfony `Response`. `abort(404, 'Order not found.')` ends a request with an [error](/basics/errors).
+Actions return arrays or objects (sent as JSON), `null` (204 No Content), a string (plain text), a generator ([server-sent events](/basics/streaming)), or any Symfony `Response`. `abort(404, 'Order not found.')` ends a request with an [error](/basics/errors).
 
 ## Turning on discovery
 
