@@ -80,6 +80,8 @@
         "pages": [
           "security/authentication",
           "security/authorization",
+          "security/scopes",
+          "security/multi-tenancy",
           "security/rate-limits",
           "security/cors"
         ]

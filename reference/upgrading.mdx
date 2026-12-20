@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -139,3 +139,17 @@ An action declared to return `int`, `float`, or `bool` now answers with `applica
 ### Subclasses of Connection or RowMapper
 
 `Connection::fetch()`, `fetchOne()`, `fetchPage()`, and `mapRow()` take a new last parameter, `array $with = []`, and `RowMapper::map()` takes `array $relations = []`. If your app extends either class and overrides these methods, add the parameter to your overrides.
+
+## From 0.11 to 0.12
+
+Require the new version and run `composer update`:
+
+```json composer.json
+"legaci/framework": "^0.12"
+```
+
+Apps without `config/tenancy.php`, and tokens without scopes, work as before. To give database tokens [scopes](/security/scopes), add the `scopes` column to `api_tokens`.
+
+### Subclasses of Authenticate
+
+`Legaci\Auth\Authenticate`'s constructor takes a third parameter, `Tenancy $tenancy`, so the `auth` middleware can check [tenant membership](/security/multi-tenancy#members-only). If your app extends it with its own constructor, add the parameter and pass it to the parent.

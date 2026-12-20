@@ -1,0 +1,139 @@
+---
+title: "Serve many tenants from one app"
+sidebarTitle: "Multi-tenancy"
+description: "Identify each request's tenant by header, subdomain, path, or token claim, and keep every query to that tenant's rows in one shared database."
+keywords: ["multi-tenancy", "tenants", "SaaS", "tenant_id", "X-Tenant", "subdomain", "row-level isolation"]
+---
+
+One Legaci app can serve many tenants, such as the companies that sign up to it, from one database. Each tenant's rows carry its `tenant_id`, the `tenant` middleware finds the request's tenant, and the query builder keeps every query to that tenant's rows.
+
+## Turn it on
+
+List the tables whose rows belong to tenants in `config/tenancy.php`. An empty list, the starter's default, turns tenancy off:
+
+```php config/tenancy.php
+return [
+    'identify' => 'header',
+    'tables' => ['projects', 'invoices'],
+];
+```
+
+The tenants table needs an `id` and a `slug`, which requests name tenants by. Each tenant's table needs a `tenant_id`, indexed, since every query filters on it:
+
+```sql
+create table tenants (
+    id integer primary key,
+    slug text not null unique
+);
+
+create table projects (
+    id integer primary key,
+    tenant_id integer not null
+        references tenants (id),
+    name text not null
+);
+
+create index projects_tenant_id
+    on projects (tenant_id);
+```
+
+`table`, `key`, and `column` in the config rename the tenants table, its `slug`, and `tenant_id`.
+
+## Identify the tenant
+
+Put `middleware: 'tenant'` on routes, or in a domain's or module's middleware. `identify` decides where each request names its tenant:
+
+| `identify` | The tenant comes from | Example |
+| --- | --- | --- |
+| `header` | the `X-Tenant` header, renamed by `header` | `X-Tenant: acme` |
+| `subdomain` | a subdomain of `domain` | `acme.example.com` |
+| `path` | the route's `{tenant}` parameter | `/t/acme/projects` |
+| `claim` | the signed-in JWT's `tenant` claim | `{"tenant": "acme"}` |
+
+With `subdomain`, only a single label directly under `domain` names a tenant, so `eu.acme.example.com` and `acme.example.com.evil.test` name none. With `claim`, put `auth` before `tenant`.
+
+A request that names no tenant gets 400, and one that names an unknown tenant gets 404.
+
+Behind the middleware, type-hint `Legaci\Tenancy\Tenant` to read the tenant:
+
+```php
+#[Get('/projects', middleware: ['auth', 'tenant'])]
+public function index(Tenant $tenant): array
+{
+    // $tenant->id, $tenant->key, $tenant->attributes
+}
+```
+
+## Members only
+
+When the request is signed in, the user must belong to the tenant, or gets 403, whichever of `auth` and `tenant` runs first. By default a user belongs to the tenant in their own row's `tenant_id`. When users join several tenants, point `members` at the table that joins them:
+
+```php config/tenancy.php
+'members' => [
+    'table' => 'memberships',
+    'user' => 'user_id',
+    'tenant' => 'tenant_id',
+],
+```
+
+With `claim`, the signed token is the proof, and there's no membership check.
+
+## Queries stay in the tenant
+
+The query builder adds `tenant_id = ?` to every select, count, exists, update, and delete on a tenant's table, and fills in `tenant_id` on insert:
+
+```php
+// Only this tenant's project, or null.
+$db->table('projects')->where('id', $id)->first();
+
+// Stored with this tenant's tenant_id.
+$db->table('projects')->insert(['name' => 'Launch']);
+```
+
+So a request for another tenant's row by its ID finds nothing, and answers 404 like any missing row.
+
+Legaci refuses rather than guesses:
+
+- Inserting a row with another tenant's `tenant_id`, or updating `tenant_id`, throws.
+- Querying a tenant's table with no tenant set throws, instead of reading every tenant's rows.
+
+For admin work across tenants, opt out per query:
+
+```php
+$db->table('projects')->withoutTenant()->count();
+```
+
+<Warning>
+Only the query builder is scoped. Raw SQL through `$db->select()` and `$db->execute()` runs as written, so filter by `tenant_id` yourself there.
+</Warning>
+
+## Outside requests
+
+In a command or scheduled task, `run()` acts for a tenant, then goes back to the one before:
+
+```php
+$tenancy->run($tenancy->find('acme'), function () {
+    // queries here are Acme's
+});
+```
+
+A [queued job](/features/queues) pushed while a tenant is set runs for the same tenant. If the tenant is deleted before the job runs, the job fails instead of running for no one.
+
+A [long-running worker](/deploy/workers) forgets the tenant after each request and each job.
+
+## In tests
+
+`onTenant()` names the tenant the way `identify` says, by header or subdomain:
+
+```php
+$this->onTenant('acme')
+    ->actingAs($userId)
+    ->get('/projects')
+    ->assertOk();
+```
+
+[Factories](/testing/factories) fill in the current tenant's `tenant_id`. Outside a request, wrap them in `$tenancy->run()`.
+
+## In the OpenAPI document
+
+Routes behind `tenant` list the tenant header as a required parameter when identifying by header, and the 400 and 404 responses. With `auth`, they also list the 403 for users who aren't members.

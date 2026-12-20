@@ -1,0 +1,94 @@
+---
+title: "Limit tokens with scopes"
+sidebarTitle: "Token scopes"
+description: "Give API tokens scopes such as notes:read, require them on routes with #[Scope], and answer 403 insufficient_scope when a token lacks one."
+keywords: ["scopes", "token scopes", "Scope", "insufficient_scope", "API keys", "403"]
+---
+
+[Abilities](/security/authorization) limit what a user may do; scopes limit what one token may do. A read-only key for a reporting script, or a key for one integration, can act for its user without being able to do everything that user can.
+
+## Issue a token with scopes
+
+Pass the scopes when you issue a token. A scope is any string without spaces, such as `notes:read`:
+
+```php
+$token = $tokens->issue($userId, 'reports', ['notes:read']);
+```
+
+With [JSON Web Tokens](/security/authentication#json-web-tokens), the scopes go in the standard `scope` claim, space-separated:
+
+```php
+$token = $jwt->issue($userId, scopes: ['notes:read']);
+```
+
+From the command line, separate scopes with spaces or commas:
+
+```bash
+php legaci token:create 1 --scopes="notes:read notes:write"
+```
+
+A token issued without scopes has them all, as does a JWT with no `scope` claim, so tokens you already issued keep working.
+
+<Note>
+Database tokens keep their scopes in a `scopes` column on `api_tokens`. The starter app's migrations add it. In an older app, add a migration:
+
+```sql
+alter table api_tokens add column scopes text;
+
+-- down
+alter table api_tokens drop column scopes;
+```
+
+Tokens without scopes need no column.
+</Note>
+
+## Require scopes on a route
+
+Put `#[Scope]` on an action behind `auth`. A token needs every scope it lists:
+
+```php
+#[Get('/notes', middleware: 'auth')]
+#[Scope('notes:read')]
+public function index(): array
+```
+
+Repeat `#[Scope]`, or list several scopes in one, to require more. To guard every route in a module or domain, put `scope:notes:read,notes:write` in its middleware.
+
+Scopes match exactly: `notes` doesn't grant `notes:read`. Scope checks run before [abilities](/security/authorization), so a route can require both a scope and an ability.
+
+## What callers get
+
+A token without a scope the route needs gets 403. Its `WWW-Authenticate` header names the missing scopes, such as `Bearer error="insufficient_scope", scope="notes:write"`, as [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3.1) describes, and the body says the same:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "The token lacks the notes:write scope."
+}
+```
+
+The [OpenAPI document](/contract/openapi) lists each route's scopes on its bearer security requirement and describes the 403.
+
+## Check scopes in code
+
+Type-hint `Legaci\Auth\Auth`, and call `hasScope()`:
+
+```php
+if ($auth->hasScope('notes:write')) {
+    // ...
+}
+```
+
+`$auth->scopes()` lists the token's scopes, and is `['*']` for a token that has them all. A guest has none.
+
+## Test scoped routes
+
+[`actingAs()`](/testing/requests) takes the token's scopes:
+
+```php
+$this->actingAs($id, scopes: ['notes:read'])
+    ->post('/notes', ['title' => 'Plan'])
+    ->assertForbidden();
+```

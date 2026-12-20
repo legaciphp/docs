@@ -39,7 +39,7 @@ Each app has its own command-line tool, `php legaci`. `php legaci list` shows ev
 
 | Command | What it does |
 | --- | --- |
-| `token:create 1` | Issues a token for user 1, of the kind `config('auth.tokens')` picks, and prints it once; `--name` labels a database token |
+| `token:create 1` | Issues a token for user 1, of the kind `config('auth.tokens')` picks, and prints it once; `--name` labels a database token, and `--scopes="notes:read notes:write"` limits it to [scopes](/security/scopes) |
 
 ### Queues
 
