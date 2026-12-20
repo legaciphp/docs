@@ -1,0 +1,65 @@
+---
+title: "Run tasks on a schedule"
+sidebarTitle: "Scheduled tasks"
+description: "Run invokable #[Scheduled] classes every minute, hour, day, week, month, or on a cron expression, from one cron line, once across all your servers."
+keywords: ["schedule", "scheduler", "cron", "Scheduled", "schedule:run", "schedule:work", "schedule:list", "recurring tasks"]
+---
+
+Run work on a timetable, such as a nightly report or pruning old rows. A task is an invokable class with `#[Scheduled]`, whose dependencies are injected when it runs, listed in its module's `$schedule`:
+
+```php
+#[Scheduled(every: 'day', at: '03:00')]
+final class PruneOldExports
+{
+    public function __invoke(Connection $db): void { /* ... */ }
+}
+```
+
+```php ReportsModule.php
+protected array $schedule = [PruneOldExports::class];
+```
+
+Outside modules, add a task in a service provider with `$schedule->add(PruneOldExports::class)`, type-hinting `Legaci\Schedule\Schedule`.
+
+## When a task runs
+
+| Attribute | Runs |
+| --- | --- |
+| `#[Scheduled(every: 'minute')]` | Every minute |
+| `#[Scheduled(every: 'hour', at: ':17')]` | Every hour, at 17 minutes past |
+| `#[Scheduled(every: 'day', at: '03:00')]` | Every day at 03:00 |
+| `#[Scheduled(every: 'week', at: '06:30')]` | Every Sunday at 06:30 |
+| `#[Scheduled(every: 'month')]` | On the 1st of every month at midnight |
+| `#[Scheduled(cron: '*/15 8-18 * * 1-5')]` | Any [cron expression](https://en.wikipedia.org/wiki/Cron): here, every 15 minutes from 08:00 to 18:45 on weekdays |
+
+Times are in `app.timezone`. A cron expression has five fields, minute, hour, day of month, month, and day of week (0 or 7 is Sunday), each taking `*`, a number, a range such as `1-5`, a step such as `*/15`, or a list such as `0,30`. As in cron, when both days are set, a time matches either.
+
+## Running the schedule
+
+Have cron run `schedule:run` every minute. It runs the tasks that are due, one after another:
+
+```bash crontab
+* * * * * cd /var/www/app && php legaci schedule:run >> /dev/null 2>&1
+```
+
+Where cron isn't available, such as in a container, keep `php legaci schedule:work` running under a process manager instead. It does the same at the start of every minute, and stops within a second of SIGTERM. `php legaci schedule:list` shows each task's cron expression and when it runs next.
+
+## Across servers
+
+A task runs once a minute however many servers run the schedule, and never alongside its own previous run, which it skips instead. Both use locks in the [cache](/features/cache), so with more than one server, keep the cache on the database store. A run that dies holds its lock for at most an hour.
+
+A task that throws is logged, the other tasks still run, and `schedule:run` exits with 1. Hand slow work to a [queue](/features/queues) job, so one task doesn't hold up the rest.
+
+## Built-in tasks
+
+The framework schedules one task itself: every hour, at 17 minutes past, it deletes expired entries from the database cache, such as old [rate limit](/security/rate-limits) counts and [idempotency keys](/basics/idempotency).
+
+The starter's Accounts module has an example, `PruneUnusedTokens`, which deletes API tokens nobody has used for 90 days every night at 04:00. Change its `DAYS`, or remove it from `$schedule` to keep tokens forever.
+
+## Testing a task
+
+Call it as the scheduler does, with its dependencies injected, then check what it changed:
+
+```php
+$this->app()->call([new PruneUnusedTokens(), '__invoke']);
+```

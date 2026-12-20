@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -67,3 +67,13 @@ Nothing breaks. Two things behave differently:
 - The framework now requires `symfony/http-client`, which `composer update` installs, to deliver [webhooks](/features/webhooks).
 
 To send webhooks to a receiver on your own machine, copy `config/webhooks.php` from the [0.5 starter](https://github.com/legaciphp/legaci/tree/v0.5.0) and set `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` in `.env`.
+
+## From 0.5 to 0.6
+
+Require the new version in your app's `composer.json` and run `composer update`:
+
+```json composer.json
+"legaci/framework": "^0.6"
+```
+
+Nothing breaks. To run [scheduled tasks](/features/scheduling), including the framework's hourly prune of expired cache entries, have cron run `php legaci schedule:run` every minute, or keep `php legaci schedule:work` running. Until you do, nothing scheduled runs, as before.

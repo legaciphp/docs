@@ -33,7 +33,7 @@ Values can be anything serializable. `increment()` is what [rate limits](/securi
 | `database` | A `cache_entries` table, which the starter's migration creates, so every worker and server shares them. The starter uses it. |
 | `array` | The PHP process. A worker keeps them across requests, but each worker has its own and PHP-FPM forgets them after every request, so it suits tests. The default without a config file. |
 
-A class implementing `Legaci\Cache\Store` can replace either.
+The database store keeps expired rows until something deletes them, so the [scheduler](/features/scheduling) prunes them every hour. A class implementing `Legaci\Cache\Store` can replace either.
 
 <Warning>
 Values are stored serialized, so keep the table out of reach of anyone you wouldn't let run code.

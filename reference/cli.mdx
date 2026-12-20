@@ -2,7 +2,7 @@
 title: "The legaci command-line tool"
 sidebarTitle: "CLI"
 description: "Every built-in legaci command, from serve and migrate to make:module, queue:work, and sdk:typescript, and how to add your own commands."
-keywords: ["cli", "legaci", "commands", "console", "make:module", "migrate", "artisan"]
+keywords: ["cli", "legaci", "commands", "console", "make:module", "migrate", "schedule", "artisan"]
 ---
 
 Each app has its own command-line tool, `php legaci`. `php legaci list` shows every command, and `php legaci help <command>` shows a command's arguments and options. The [installer's](/get-started/installation) `legaci new` is a separate tool that creates apps.
@@ -47,6 +47,14 @@ Each app has its own command-line tool, `php legaci`. `php legaci list` shows ev
 | `queue:work` | Runs queued jobs until stopped. See [Queues](/features/queues) for its options. |
 | `queue:failed` | Lists the jobs that failed for good |
 | `queue:retry 4 7` | Queues failed jobs again; `all` retries every one |
+
+### Scheduled tasks
+
+| Command | What it does |
+| --- | --- |
+| `schedule:run` | Runs the [scheduled tasks](/features/scheduling) that are due; have cron run it every minute |
+| `schedule:work` | Runs scheduled tasks at the start of every minute until stopped, where cron isn't available |
+| `schedule:list` | Lists each scheduled task, its cron expression, and when it runs next |
 
 ### API contract
 
