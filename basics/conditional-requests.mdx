@@ -1,0 +1,57 @@
+---
+title: "Answer 304s and stop lost updates with ETags"
+sidebarTitle: "Conditional requests"
+description: "Every GET answers with an ETag so clients can re-read only what changed, and Preconditions checks If-Match so two clients can't overwrite each other's changes."
+keywords: ["ETag", "If-None-Match", "If-Match", "304", "412", "428", "conditional requests", "optimistic concurrency", "Preconditions"]
+---
+
+Every successful `GET` answers with a strong `ETag` hashed from its body. You don't write anything for this.
+
+## Re-reading only what changed
+
+A client that sends the ETag back in `If-None-Match` gets a `304 Not Modified` with no body when nothing changed, so polling a resource costs a header instead of a download:
+
+```http
+GET /notes/7
+If-None-Match: "3f9a2c41b7e05d6e8a1f0c9b4d2e7a15"
+
+HTTP/1.1 304 Not Modified
+ETag: "3f9a2c41b7e05d6e8a1f0c9b4d2e7a15"
+```
+
+Browsers do this on their own for responses they cache. Other clients keep the ETag next to their copy. An action that sets its own `ETag` header keeps it.
+
+## Stopping lost updates
+
+Two people open the same note, both edit it, and the second save silently overwrites the first. To stop that, have the write check `If-Match` against the resource as it is now. Type-hint `Legaci\Http\Preconditions`:
+
+```php
+#[Put('/notes/{id}', name: 'notes.update', errors: [404])]
+public function update(int $id, UpdateNoteInput $input, Preconditions $preconditions): Note
+{
+    $note = $this->notes->find($id) ?? abort(404);
+    $preconditions->check($note);   // 412 when the note changed since the client read it
+
+    // ...
+}
+```
+
+The client sends the ETag from its last `GET` in `If-Match`. Pass `check()` the same object the `GET` route returns, so its ETag matches the one the client has.
+
+| Request | Answer |
+| --- | --- |
+| `If-Match` with the current ETag, or a list containing it | The write goes ahead |
+| `If-Match: *` | The write goes ahead |
+| `If-Match` with an older ETag | 412 Precondition Failed |
+| No `If-Match` | The write goes ahead |
+| No `If-Match`, with `check($note, required: true)` | 428 Precondition Required |
+
+A client that gets a 412 reads the resource again, shows the person what changed, and retries with the new ETag.
+
+## In the contract
+
+The [OpenAPI document](/contract/openapi) lists the 412 and 428 for every action that takes `Preconditions`, and [contract checks](/testing/contract-checks) accept a 304 to any `GET`.
+
+<Note>
+Browsers on another origin can read the `ETag` header only when it's in `exposed_headers` in `config/cors.php`. See [CORS](/security/cors).
+</Note>

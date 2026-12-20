@@ -26,7 +26,9 @@ The starter app serves it at `/openapi.json`.
 - Routes that take input also document their 400 and 422 error responses, and routes behind `auth` or `#[Can]` their 401 and 403.
 - Errors an action answers itself, such as `abort(404)`, are declared on its route: `#[Get('/orders/{id}', errors: [404])]`, or `->errors([404])` on a route defined in code.
 - Each operation is tagged with its module (or, under `app/`, its feature folder), named by its route name, and summarised by the first paragraph of the method's doc comment.
-- Errors are described with the `Problem` and `ValidationProblem` schemas, files with `multipart/form-data` bodies, and pages with a schema per item type, such as `NotePage`.
+- Errors are described with the `Problem` and `ValidationProblem` schemas, files with `multipart/form-data` bodies, and pages with a schema per item type, such as `NotePage` or `EventCursorPage`.
+- Actions that take [`Preconditions`](/basics/conditional-requests) document their 412 and 428, and [`#[Idempotent]`](/basics/idempotency) routes their `Idempotency-Key` header and 409.
+- Events modules send as [webhooks](/features/webhooks) are listed under the document's `webhooks`, with their payload schemas.
 
 For example, the quickstart's `notes.store` route documents:
 

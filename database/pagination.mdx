@@ -1,8 +1,8 @@
 ---
 title: "Paginate lists with typed pages"
 sidebarTitle: "Pagination"
-description: "Return a Page from an action to send one page of results with metadata, read page and per_page from the query string, and get typed page schemas."
-keywords: ["pagination", "page", "per_page", "PageInput", "ListOf", "meta"]
+description: "Return a Page for numbered pages or a CursorPage for long, changing lists, read the page or cursor from the query string, and get typed page schemas."
+keywords: ["pagination", "page", "per_page", "PageInput", "ListOf", "meta", "cursor", "keyset", "CursorPage", "CursorInput", "next_cursor"]
 ---
 
 Return a `Legaci\Pagination\Page` and name its item type with `#[ListOf]`. The OpenAPI document and the TypeScript client then get a precise type for each kind of page, such as `NotePage` with `data: Note[]`:
@@ -34,3 +34,32 @@ The response holds `data` and `meta` with the current page, last page, items per
 `fetchPage()` and `selectPage()` on the connection, and `page()` on the [query builder](/database/queries#the-query-builder), count the rows the query matches and fetch only the requested page; give the query an `order by` so pages don't overlap.
 
 `Page::of($items, $total, $page, $perPage)` builds a page from anything, and `$page->map(fn ($row) => ...)` turns its items into others. `#[ListOf]` also types an action that returns a plain array.
+
+## Cursor pagination
+
+Numbered pages slow down the deeper a client reads, because the database counts every row and skips the earlier pages. Rows added meanwhile also shift items onto the next page, so the client sees them twice. For long or changing lists, such as feeds and event logs, return a `CursorPage`. Each response carries a cursor that points past its last row:
+
+```php
+#[Get('/events')]
+#[ListOf(Event::class)]
+public function index(CursorInput $page, Connection $db): CursorPage
+{
+    return $db->table('events')
+        ->where('account_id', $this->auth->id())
+        ->orderBy('created_at', 'desc')
+        ->orderBy('id', 'desc')
+        ->cursorPage($page->cursor, $page->perPage, Event::class);
+}
+```
+
+```json
+{"data": [{"id": 98, "...": "..."}], "meta": {"per_page": 15, "next_cursor": "WyIyMDI2LTEyLTIwIDA5OjMwOjAwIiw5OF0"}}
+```
+
+`CursorInput` reads `?cursor=...&per_page=25`. Leave out the cursor for the first slice, then send each response's `next_cursor`, which is null on the last one. `cursorPage()` reads only the rows it returns, plus one to learn whether more follow, however deep the client is.
+
+<Note>
+End the order with a column no two rows share, such as `id`, and order only by columns that are never null. Cursors only go forward.
+</Note>
+
+A cursor holds the last row's values of the order columns, encoded but not encrypted. Those values are only bound into the comparison, and the query's own `where()` conditions still apply, so an edited cursor can only move where the slice starts. A malformed one fails validation with a 422. The OpenAPI document and the [TypeScript client](/contract/typescript-client) name each kind, such as `EventCursorPage`.

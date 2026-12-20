@@ -7,6 +7,19 @@ keywords: ["changelog", "releases", "versions", "release notes"]
 
 Every release of `legaci/framework`, newest first. Legaci follows [semantic versioning](https://semver.org); before 1.0, a minor release such as 0.3 may break things, and the [upgrade guide](/reference/upgrading) says what to change. The starter app, `legaci/legaci`, is released with the same version numbers.
 
+<Update label="0.5.0" description="2026-12-20">
+
+#### Added
+
+- [Cursor pagination](/database/pagination#cursor-pagination): `CursorInput` and `$query->cursorPage()` page through rows by their `orderBy` columns, so a page stays correct while rows are added and stays fast deep into a table. Responses carry `meta.next_cursor`, and the OpenAPI document and TypeScript client type them.
+- Every successful `GET` answers with an `ETag`, and a matching `If-None-Match` gets a 304 without the body. See [conditional requests](/basics/conditional-requests).
+- `Legaci\Http\Preconditions` checks `If-Match` on writes, answering 412 when the resource changed since the client read it, or 428 when `If-Match` is required and missing. The OpenAPI document lists both.
+- [`#[Idempotent]`](/basics/idempotency) makes a write safe to retry: a repeat with the same `Idempotency-Key` header gets the first response back instead of running again. Reusing a key for a different request answers 422, and a retry while the first still runs answers 409.
+- [Webhooks](/features/webhooks): `$webhooks->send($url, $secret, new InvoicePaid(...))` delivers a `#[Webhook]` event from the queue, signed as the Standard Webhooks spec says, with retries for about seven and a half hours and a `WebhookFailed` event after the last. `Signature::verify()` checks incoming ones. Receivers on private networks are refused unless `webhooks.allow_private_networks` is on. Modules list their events in `$webhooks`, and the OpenAPI document describes them.
+- The TypeScript client takes an operation's header parameters, such as `Idempotency-Key`, as a typed `headers` argument.
+
+</Update>
+
 <Update label="0.4.0" description="2026-12-20">
 
 #### Added

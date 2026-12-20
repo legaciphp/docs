@@ -50,6 +50,8 @@
           "basics/input",
           "basics/output",
           "basics/errors",
+          "basics/conditional-requests",
+          "basics/idempotency",
           "basics/middleware",
           "basics/services"
         ]
@@ -85,6 +87,7 @@
           "features/cache",
           "features/queues",
           "features/mail",
+          "features/webhooks",
           "features/storage",
           "features/logging"
         ]

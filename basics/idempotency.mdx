@@ -1,0 +1,46 @@
+---
+title: "Make writes safe to retry with idempotency keys"
+sidebarTitle: "Idempotency keys"
+description: "Mark an action #[Idempotent] so a client can retry a POST with the same Idempotency-Key and get the first response back instead of doing the write twice."
+keywords: ["idempotency", "Idempotency-Key", "Idempotent", "retry", "duplicate requests", "409", "payments"]
+---
+
+A client that loses its connection during a `POST` can't tell whether the write happened. If it retries, a customer might be charged twice. Mark the action `#[Idempotent]`:
+
+```php
+#[Post('/payments', name: 'payments.store', status: 201)]
+#[Idempotent]
+public function store(PaymentInput $input): Payment
+```
+
+The client makes up a key for each write, such as a UUID, and sends it in the `Idempotency-Key` header. It sends the same key every time it retries that write:
+
+```ts
+const key = crypto.randomUUID();
+const payment = await api.paymentsStore(body, { 'Idempotency-Key': key });
+```
+
+## What happens
+
+The first request with a key runs, and its response is kept in the [cache](/features/cache). A retry with the same key gets that response back, marked `Idempotent-Replayed: true`, without running the action again.
+
+| Request | Answer |
+| --- | --- |
+| A new key | Runs, and keeps the response |
+| A key seen before, with the same method, path, and body | The kept response |
+| A key seen before, with a different request | 422, with the error on `Idempotency-Key` |
+| A key whose first request is still running | 409 Conflict; retry once it finishes |
+| No key | Runs as usual |
+| No key, with `#[Idempotent(required: true)]` | 422 |
+
+Responses are kept for 24 hours; `#[Idempotent(hours: 48)]` changes that. Exceptions and 5xx responses aren't kept, so the client can retry those. Keys belong to the caller who sent them: the signed-in user, or else the client's IP address. Two users sending the same key never see each other's responses.
+
+In a module's or domain's [middleware](/basics/middleware), `idempotent:86400` (in seconds) does the same as the attribute for every route in it. It only acts on writes, so `GET` routes are unaffected.
+
+<Warning>
+Keep the cache on the database store in production, so every worker and server sees the same keys. With the in-process `array` store, each worker remembers only its own.
+</Warning>
+
+## In the contract
+
+The [OpenAPI document](/contract/openapi) lists the `Idempotency-Key` header, marked required when it is, and the 409. The [TypeScript client](/contract/typescript-client) takes the header as a typed `headers` argument, required when the route requires it.

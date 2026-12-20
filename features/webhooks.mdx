@@ -1,0 +1,97 @@
+---
+title: "Send signed webhooks from the queue"
+sidebarTitle: "Webhooks"
+description: "Describe events as #[Webhook] classes and send them to other systems' URLs, signed as the Standard Webhooks spec says, retried for hours, and documented in OpenAPI."
+keywords: ["webhooks", "Webhook", "Standard Webhooks", "HMAC", "signature", "webhook-signature", "retries", "SSRF", "WebhookFailed"]
+---
+
+Tell other systems when something happens by sending them a webhook. Describe each event as a class, with the event's name in `#[Webhook]`, and list it in its module's `$webhooks`:
+
+```php
+/**
+ * Sent when an invoice is paid in full.
+ */
+#[Webhook('invoice.paid')]
+final class InvoicePaid
+{
+    public function __construct(public int $invoiceId, public int $amount, public DateTimeImmutable $paidAt) {}
+}
+```
+
+```php BillingModule.php
+protected array $webhooks = [InvoicePaid::class];
+```
+
+Then type-hint `Legaci\Webhooks\Webhooks` and send the event to each endpoint that wants it:
+
+```php
+foreach ($this->endpoints->subscribedTo('invoice.paid') as $endpoint) {
+    $webhooks->send($endpoint->url, $endpoint->secret, new InvoicePaid($invoice->id, $invoice->total, $invoice->paidAt));
+}
+```
+
+Your app keeps the endpoints, such as in a table of customers' URLs and secrets. Legaci signs, delivers, and retries.
+
+## What the receiver gets
+
+A `POST` with a JSON body in the Standard Webhooks shape, with fields named as in your API's responses:
+
+```http
+POST /hooks/legaci HTTP/1.1
+Content-Type: application/json
+webhook-id: msg_09ffdb482e77b9a27e243bb319c699c2
+webhook-timestamp: 1766228259
+webhook-signature: v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=
+
+{"type":"invoice.paid","timestamp":"2026-12-20T10:57:39+00:00","data":{"invoice_id":42,"amount":1999,"paid_at":"2026-12-20T10:00:00+00:00"}}
+```
+
+`webhook-signature` is `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, made with the endpoint's secret. Webhooks follow the [Standard Webhooks](https://www.standardwebhooks.com) spec, so receivers can check them with its libraries in any language. A secret can be any string, or the spec's `whsec_` form.
+
+## Retries
+
+Deliveries go out from a [queue](/features/queues) worker, so a slow receiver never slows a request. A receiver that doesn't answer 2xx within 15 seconds gets seven more tries, after 10 seconds, 1 minute, 5 minutes, 30 minutes, 1 hour, 2 hours, and 4 hours. Redirects count as failures. Every try has the same `webhook-id`, so the receiver can skip one it already handled.
+
+After the last try, the delivery moves to the failed jobs table, where `php legaci queue:retry` can send it again, and the app gets a `Legaci\Webhooks\WebhookFailed` event with the URL, ID, event name, and reason. Listen for it to tell the customer or turn their endpoint off:
+
+```php
+protected array $listen = [WebhookFailed::class => [DisableFailingEndpoint::class]];
+```
+
+## Private networks are refused
+
+Webhook URLs usually come from customers, so a URL could point at your own servers, such as `http://10.0.0.5/admin` or the cloud metadata address `169.254.169.254`. Deliveries to loopback, private, link-local, and other reserved addresses are refused, after resolving the host's DNS, so a public name pointing inside doesn't get through either.
+
+To send to a receiver on your own machine during development, turn it off in `config/webhooks.php`:
+
+```php config/webhooks.php
+return [
+    'allow_private_networks' => env('WEBHOOKS_ALLOW_PRIVATE_NETWORKS', false),
+];
+```
+
+## Receiving webhooks
+
+A Legaci app receiving Standard Webhooks, from another Legaci app or any other sender, checks them with `Signature::verify()`:
+
+```php
+#[Post('/hooks/billing', status: 204, errors: [401])]
+public function receive(Request $request): void
+{
+    if (! Signature::verify($this->secret, $request->headers->all(), $request->getContent())) {
+        abort(401);
+    }
+
+    // ...
+}
+```
+
+It also rejects deliveries whose timestamp is more than five minutes from now, so a captured delivery can't be replayed later.
+
+## In the contract
+
+The [OpenAPI document](/contract/openapi) lists every module's events under `webhooks`, as OpenAPI 3.1 describes them, with the signature headers and the payload schema. The [TypeScript client](/contract/typescript-client) exports the payload types, such as `InvoicePaid`, for receivers written in TypeScript.
+
+<Note>
+Like other jobs, deliveries are stored serialized in the `jobs` table, secret included. Keep the table out of reach of anyone you wouldn't trust with your endpoints' secrets.
+</Note>
