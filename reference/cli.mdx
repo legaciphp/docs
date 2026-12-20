@@ -24,6 +24,7 @@ Each app has its own command-line tool, `php legaci`. `php legaci list` shows ev
 | `make:module Commerce/Billing` | Creates a module in a domain, adds its namespace to `composer.json`, and reloads the autoloader |
 | `make:controller Billing/Invoices/InvoiceController` | Creates a controller in a feature folder, with a test for its route |
 | `make:migration create_invoices` | Creates an empty SQL migration; `--module=Billing` puts it in a module |
+| `make:factory Billing/Invoice` | Creates a [test factory](/testing/factories) for the `invoices` table in a module's `tests/Factories`; `--table=` names another table |
 | `modules:check` | Checks that modules use each other only through their `Contracts` and `Events`, and only across domains their domain depends on |
 
 ### Database

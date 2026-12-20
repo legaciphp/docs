@@ -1,0 +1,99 @@
+---
+title: "Load related rows into output classes"
+sidebarTitle: "Relations"
+description: "Fill an output class's author, comments, or tags from related rows with #[BelongsTo], #[HasMany], and #[BelongsToMany], loaded with with() in one query per relation for the whole list."
+keywords: ["relations", "relationships", "belongs to", "has many", "many to many", "eager loading", "with", "n+1", "pivot"]
+---
+
+An [output class](/basics/output) takes related rows through its constructor, as it takes columns. An attribute on the parameter says where they come from, and the query's `with()` says which to load:
+
+```php
+use Legaci\Database\Attributes\BelongsTo;
+use Legaci\Database\Attributes\BelongsToMany;
+use Legaci\Database\Attributes\HasMany;
+
+final class Note
+{
+    public function __construct(
+        public int $id,
+        public string $title,
+        #[BelongsTo('users', foreignKey: 'user_id')]
+        public User $author,
+        #[HasMany(
+            Comment::class,
+            'comments',
+            foreignKey: 'note_id',
+            orderBy: 'created_at desc',
+        )]
+        public array $comments,
+        #[BelongsToMany(
+            Tag::class,
+            'tags',
+            pivot: 'note_tag',
+            foreignPivotKey: 'note_id',
+            relatedPivotKey: 'tag_id',
+        )]
+        public array $tags,
+    ) {
+    }
+}
+```
+
+```php
+#[Get('/notes', name: 'notes.index')]
+#[ListOf(Note::class)]
+public function index(PageInput $page, Connection $db): Page
+{
+    return $db->table('notes')
+        ->with('author', 'comments.user')
+        ->orderBy('id', 'desc')
+        ->page($page->page, $page->perPage, Note::class);
+}
+```
+
+## Each relation is one query for the whole list
+
+`fetch()`, `fetchOne()`, `page()`, and `cursorPage()` load each relation `with()` names in one query for all the rows. Fifty notes with their authors and comments take three queries, not 101. A dot reaches a relation's own relations: `comments.user` loads the comments, then each comment's user, still one query for each.
+
+Nothing loads later behind your back, so a query count never grows with the list. Naming a relation the class doesn't have throws, with the relations it does have.
+
+## Relations not named are left out
+
+A relation the query doesn't name is left unset, and the response leaves the field out, so one output class serves both a list that sends `author` and one that doesn't:
+
+```json
+{"id": 7, "title": "Ship it"}
+```
+
+The [OpenAPI document](/contract/openapi) and [TypeScript client](/contract/typescript-client) mark relations optional, such as `author?: User` and `comments?: Comment[]`, since each endpoint chooses which to send. A client can tell "not sent" (missing) from "no author" (`null`).
+
+To leave a field unset, Legaci builds the object without running its constructor, so a class with relations must declare every constructor parameter as a property, as `Note` does. A class that doesn't is refused when a relation is left out, with a message naming the parameter. Readonly classes work, and when every relation is loaded, the constructor runs as usual.
+
+## The three relations
+
+| Attribute | Fills | Reads |
+| --- | --- | --- |
+| `#[BelongsTo('users')]` | One object of the parameter's class | The row's foreign key, which defaults to the parameter's name with `_id`, so `public User $user` reads `user_id` |
+| `#[HasMany(Comment::class, 'comments', foreignKey: 'note_id')]` | An `array` of `Comment` | Rows in `comments` whose `note_id` is this row's `id` |
+| `#[BelongsToMany(Tag::class, 'tags', pivot: 'note_tag', ...)]` | An `array` of `Tag` | Rows in `tags` linked through the `note_tag` pivot table |
+
+Make a `#[BelongsTo]` parameter nullable when its foreign key can be null. If a parameter that isn't nullable has no row, building the object throws rather than send half of it. `#[HasMany]` and `#[BelongsToMany]` order by `id` unless `orderBy` names another column, with `asc` or `desc` after it. Each takes the other keys' names too, such as `ownerKey`, `localKey`, `parentKey`, and `relatedKey`, all `id` by default.
+
+A query that selects only some columns must select the keys its relations read, such as `user_id`; leaving one out throws, naming the column.
+
+## Relations that point back
+
+Relations can lead back to a class, such as a user's notes and each note's author, since `with()` says how deep to go: `with('notes.author')` stops there.
+
+## Rows you read yourself
+
+For SQL you write, pass the relations to `Connection`:
+
+```php
+$sql = 'select * from notes where user_id = ?';
+$notes = $db->fetch(Note::class, $sql, [$id], ['author']);
+
+$notes = $db->mapRows(Note::class, $rows, ['author', 'tags']);
+```
+
+If you'd rather use Eloquent models and their relations, see [Eloquent](/database/eloquent).

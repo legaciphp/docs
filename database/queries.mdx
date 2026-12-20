@@ -93,3 +93,5 @@ Legaci's test suite runs the query builder, pages, transactions, migrations, tok
 In a [worker](/deploy/workers), the connection stays open across requests, and a transaction a request leaves open is rolled back before the next one.
 
 Prefer Eloquent models? The [`legaci/eloquent`](/database/eloquent) package runs them on this same connection.
+
+To fill an output class with related rows, such as a note's author, see [Relations](/database/relations).

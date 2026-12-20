@@ -1,0 +1,79 @@
+---
+title: "Insert test rows with factories"
+sidebarTitle: "Factories"
+description: "Give each table a factory with values that satisfy it, so a test sets only what it's about, with states, related rows created on demand, and php legaci make:factory."
+keywords: ["factories", "test data", "fixtures", "seeding tests", "make:factory", "states"]
+---
+
+A factory inserts rows with values that satisfy a table, so each [HTTP test](/testing/requests) sets only the values it's about. Create one in a module's `tests/Factories`:
+
+```bash
+php legaci make:factory Notes/Note
+```
+
+That writes `NoteFactory` for the `notes` table. Pass `--table=` when the name in snake case with an `s` isn't the table. Fill in each column a new row needs:
+
+```php domains/Workspace/Notes/tests/Factories/NoteFactory.php
+namespace Notes\Tests\Factories;
+
+use Accounts\Tests\Factories\UserFactory;
+use Legaci\Testing\Factory;
+
+final class NoteFactory extends Factory
+{
+    protected string $table = 'notes';
+
+    protected function definition(int $n): array
+    {
+        return [
+            'title' => "Note $n",
+            'user_id' => fn () => $this
+                ->factory(UserFactory::class)
+                ->create()['id'],
+        ];
+    }
+
+    public function pinned(): static
+    {
+        return $this->state(['pinned' => true]);
+    }
+}
+```
+
+## Use them in tests
+
+`$this->factory()` gives you one on the test's app:
+
+```php
+public function test_a_note_shows_its_title(): void
+{
+    $note = $this->factory(NoteFactory::class)
+        ->pinned()
+        ->create(['title' => 'Ship it']);
+
+    $url = $this->url('notes.show', ['id' => $note['id']]);
+
+    $this->get($url)
+        ->assertOk()
+        ->assertJsonPath('title', 'Ship it');
+}
+```
+
+| Method | Returns |
+| --- | --- |
+| `create($values)` | One row as the database stored it, with its ID and column defaults |
+| `createMany(3, $values)` | A list of rows |
+| `make($values)` | The values without inserting them, such as for a request body |
+| `state($values)` | A copy of the factory that sets these values on every row; or pass a closure that takes the row so far |
+
+## Which value wins
+
+A test's values win over states, and later states over earlier ones, and states over the definition.
+
+A closure value runs only when nothing overrides it, with the row's values so far. So a note creates its own user unless the test passes a `user_id`, and a test that passes one creates no extra users.
+
+`$n` numbers each factory's rows across the whole test run, from 1, which keeps values such as emails unique: `"user$n@example.com"`.
+
+## Tables without an id
+
+`create()` reads each row back by its `id`. For a table without one, such as a pivot table, set `protected ?string $key = null;`, and `create()` returns the values it inserted.

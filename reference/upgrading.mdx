@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -123,3 +123,19 @@ Require the new version in your app's `composer.json` and run `composer update`.
 ```
 
 Regenerate your TypeScript client with `php legaci sdk:typescript` to get methods for streaming routes.
+
+## From 0.10 to 0.11
+
+Require the new version in your app's `composer.json` and run `composer update`:
+
+```json composer.json
+"legaci/framework": "^0.11"
+```
+
+### Numbers and booleans answer as JSON
+
+An action declared to return `int`, `float`, or `bool` now answers with `application/json`, such as `42` or `false`, instead of `text/plain`. A number's body reads the same, but `true` and `false` were `1` and an empty body before. Regenerate your TypeScript client with `php legaci sdk:typescript`: these methods now return `number` or `boolean`, not `string`. Actions that return a `string` are unchanged.
+
+### Subclasses of Connection or RowMapper
+
+`Connection::fetch()`, `fetchOne()`, `fetchPage()`, and `mapRow()` take a new last parameter, `array $with = []`, and `RowMapper::map()` takes `array $relations = []`. If your app extends either class and overrides these methods, add the parameter to your overrides.

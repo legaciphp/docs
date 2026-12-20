@@ -81,7 +81,9 @@ final class NoteController
     #[Get('/notes/{id}', name: 'notes.show', errors: [404])]
     public function show(int $id): NoteData
     {
-        return Output::of(NoteData::class, Note::with('author', 'comments')->find($id) ?? abort(404));
+        $note = Note::with('author', 'comments')->find($id) ?? abort(404);
+
+        return Output::of(NoteData::class, $note);
     }
 }
 ```
@@ -99,7 +101,9 @@ Each constructor parameter reads the attribute with its own name or its snake_ca
 #[ListOf(NoteData::class)]
 public function index(PageInput $page): Page
 {
-    return Output::page(NoteData::class, Note::with('author')->latest()->paginate($page->perPage));
+    $notes = Note::with('author')->latest()->paginate($page->perPage);
+
+    return Output::page(NoteData::class, $notes);
 }
 ```
 
