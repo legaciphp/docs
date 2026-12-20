@@ -1,0 +1,70 @@
+---
+title: "Trace and measure requests with OpenTelemetry"
+sidebarTitle: "Tracing and metrics"
+description: "Send traces of requests, queries, jobs, webhooks, and scheduled tasks, and request counts and durations, to any OpenTelemetry backend. Off, they cost nothing."
+keywords: ["opentelemetry", "otel", "tracing", "traces", "spans", "metrics", "observability", "traceparent", "otlp"]
+---
+
+Legaci reports traces and metrics with [OpenTelemetry](https://opentelemetry.io), so they work with any backend that accepts it, such as Grafana, Honeycomb, Datadog, or Jaeger. The framework depends only on the OpenTelemetry API. Until your app installs the SDK, tracing and metrics stay off, and each request pays one boolean check for them.
+
+## Turn them on
+
+Install the SDK and the OTLP exporter:
+
+```bash
+composer require open-telemetry/sdk open-telemetry/exporter-otlp
+```
+
+Then configure the SDK through the environment, for example:
+
+```bash .env
+OTEL_PHP_AUTOLOAD_ENABLED=true
+OTEL_SERVICE_NAME=notes
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+```
+
+<Note>
+The SDK reads these variables before Legaci loads `.env`, so set them where your server starts PHP, such as your container's environment or the shell that runs FrankenPHP.
+</Note>
+
+Any other `OTEL_*` setting works too, such as `OTEL_TRACES_SAMPLER=parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG=0.1` to keep a tenth of traces. To try it locally without a backend, set `OTEL_TRACES_EXPORTER=console` and `OTEL_METRICS_EXPORTER=console` to print to the terminal.
+
+## Traces
+
+Legaci opens these spans:
+
+| Span | Named like | Carries |
+| --- | --- | --- |
+| Each request | `GET /notes/{id}` | The method, path, route and its name, and the status |
+| Each query | `SELECT` | The SQL with its placeholders, never the bound values |
+| Each queued job | The job's class | The queue, the job's ID, and its attempt |
+| Each webhook delivery | `POST` | The receiver's host, the event, and the status |
+| Each scheduled task | The task's class | Its cron expression |
+
+Requests are server spans, jobs consumer spans, and queries and webhook deliveries client spans. A request continues the trace its caller sent in a `traceparent` header, so a trace started in your frontend or another service carries on through the API. Queries and webhook deliveries nest under the request, job, or task that ran them.
+
+A 5xx response marks the request span as failed and records its exception. A 4xx doesn't, because it's the client's mistake, not a failure of your API. A job or task that throws is marked failed too.
+
+Each job and each scheduled task starts its own trace. Webhook receivers get no `traceparent` header, since they belong to other parties and aren't part of your trace. In a [worker](/deploy/workers), no span outlives the request or job that opened it.
+
+## Metrics
+
+Legaci records the standard `http.server.request.duration` histogram, in seconds. A histogram also counts what it records, so it gives you both request rates and latency percentiles. Each request is recorded with:
+
+| Attribute | Example |
+| --- | --- |
+| `http.request.method` | `GET` |
+| `http.route` | `/notes/{id}` |
+| `http.response.status_code` | `200` |
+| `url.scheme` | `https` |
+| `error.type` | `500`, on 5xx responses only |
+
+A request that matches no route is recorded without `http.route`. That way bots probing random URLs can't create new metric series.
+
+PHP's SDK exports metrics only when the process ends. Under FrankenPHP's worker mode, a process can run for hours, so the worker exports them itself every `OTEL_METRIC_EXPORT_INTERVAL` milliseconds, 60 seconds by default. It exports after a response is sent, so no client waits for it.
+
+## Cost
+
+With the SDK not installed, Legaci checks once per worker whether tracing and metrics are on, and each hook after that is a boolean check. Benchmarks show no measurable difference from a build without telemetry. See [Performance](/deploy/performance).
+
+With them on, each span costs a few microseconds plus the exporter's work. By default the SDK groups spans and sends them in batches rather than one at a time; sample traces with `OTEL_TRACES_SAMPLER` if a busy API sends more than you need.

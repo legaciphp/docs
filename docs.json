@@ -91,7 +91,8 @@
           "features/mail",
           "features/webhooks",
           "features/storage",
-          "features/logging"
+          "features/logging",
+          "features/telemetry"
         ]
       },
       {

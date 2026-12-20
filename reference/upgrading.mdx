@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -89,3 +89,15 @@ Require the new version in your app's `composer.json` and run `composer update`:
 Nothing breaks unless your own code calls `Queue::delete()` or `Queue::release()`: pass them the job array `reserve()` returned instead of its ID.
 
 To use [Redis](/features/redis) for the cache or the queue, install the phpredis extension, copy `config/redis.php` from the [0.7 starter](https://github.com/legaciphp/legaci/tree/v0.7.0), and set `REDIS_URL` with `CACHE_STORE=redis` or `QUEUE_CONNECTION=redis` in `.env`. Jobs already waiting in the `jobs` table stay there, so let a database worker finish them before you switch the queue.
+
+## From 0.7 to 0.8
+
+Require the new version in your app's `composer.json` and run `composer update`, which also installs `open-telemetry/api`:
+
+```json composer.json
+"legaci/framework": "^0.8"
+```
+
+Nothing breaks unless you subclass `Http\Kernel` with your own constructor: it now takes a `Telemetry\Telemetry` after the middleware, so add it to yours and pass it on.
+
+To send traces and metrics, install the SDK and an exporter and set a few `OTEL_*` variables; see [Tracing and metrics](/features/telemetry).
