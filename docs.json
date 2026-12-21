@@ -70,6 +70,7 @@
         "pages": [
           "database/queries",
           "database/relations",
+          "database/filtering",
           "database/pagination",
           "database/migrations",
           "database/eloquent"

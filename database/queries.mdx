@@ -76,7 +76,7 @@ $db->table('notes')->where('id', $id)->update(['title' => $input->title]);
 
 `where()` takes a value, or an operator such as `>`, `like`, or `!=` and a value, and conditions join with `and`; `whereRaw('lower(email) = ?', [$email])` adds one in SQL. A query reads with `get()`, `first()`, `fetch(Note::class)`, `fetchOne()`, `page()`, `value('title')`, `count()`, or `exists()`, takes `select()`, `limit()`, and `offset()`, and writes with `insert()`, `update()`, and `delete()`.
 
-Values are always bound, and column names must be plain names, such as `title` or `notes.title`, so a sort column from a request can't inject SQL. Joins, grouping, and the rest stay plain SQL.
+Values are always bound, and column names must be plain names, such as `title` or `notes.title`, so a sort column from a request can't inject SQL. Joins, grouping, and the rest stay plain SQL. To let clients filter and sort a list, declare what they may send and call [`filter()`](/database/filtering).
 
 ## Databases
 

@@ -1,0 +1,128 @@
+---
+title: "Filter and sort lists"
+sidebarTitle: "Filtering and sorting"
+description: "Declare the filters and sort keys a list accepts on an input class, apply them with one call, and get them validated, documented in OpenAPI, and typed in the TypeScript client."
+keywords: ["filter", "filtering", "sort", "sorting", "order by", "Filter", "Sort", "query string", "search", "list endpoints"]
+---
+
+Declare what a list can be filtered and sorted by on an [input class](/basics/input), and `filter()` applies whatever the client sent. The same declaration validates the query string, documents it in the [OpenAPI document](/contract/openapi), and types it in the [TypeScript client](/contract/typescript-client).
+
+## Declare the filters
+
+Mark each field with `#[Filter]` or `#[Sort]`:
+
+```php
+final class NoteQuery implements Input
+{
+    public function __construct(
+        #[Filter, ListOf(Status::class)]
+        public array $status = [],
+
+        #[Filter(op: 'contains')]
+        public ?string $title = null,
+
+        #[Filter('created_at', op: '>=')]
+        public ?DateTimeImmutable $since = null,
+
+        #[Sort(['title', 'date' => 'created_at'])]
+        public string $sort = '-date',
+    ) {}
+}
+```
+
+## Apply them
+
+Type-hint the class in the action, and pass it to `filter()` on a query:
+
+```php
+#[Get('/notes')]
+#[ListOf(Note::class)]
+public function index(
+    NoteQuery $query,
+    CursorInput $page,
+    Connection $db,
+): CursorPage {
+    return $db->table('notes')
+        ->filter($query)
+        ->cursorPage(
+            $page->cursor,
+            $page->perPage,
+            Note::class,
+        );
+}
+```
+
+`filter()` works with `get()`, `fetch()`, `page()`, and the rest of the [query builder](/database/queries#the-query-builder), and adds to any `where()` you call yourself. A request for `/notes?status[]=draft&title=plan&sort=title` runs SQL like this:
+
+```sql
+select * from notes
+where status in (?)
+  and lower(title) like lower(?) escape '!'
+order by title asc, id asc
+```
+
+Every value is bound, and every column comes from the attributes, so nothing the client sends reaches the SQL except as a value. On a [tenant's table](/security/multi-tenancy), the tenant's condition comes first, as always.
+
+## Filters
+
+A `#[Filter]` field filters only when the client sends it: a null field or an empty list adds nothing. It filters the field's snake_case column, so `$createdAt` filters `created_at`, unless you name another column first, as in `#[Filter('created_at', op: '>=')]`.
+
+| `op` | Matches rows where the column |
+| --- | --- |
+| `=` (the default) | equals the value |
+| `!=` | doesn't equal it |
+| `<`, `<=`, `>`, `>=` | compares to it |
+| `contains` | contains the text, in any case |
+| `starts_with` | starts with the text, in any case |
+
+A list field, typed with `#[ListOf]`, matches any of its values with `=`, and none of them with `!=`. Clients send lists as `?status[]=draft&status[]=review`.
+
+`contains` and `starts_with` treat `%` and `_` as plain text, so searching for `100%` finds only titles with `100%` in them.
+
+Filters are input fields like any other, so their [types and rules](/basics/input) check them first. `?status[]=open` gets a 422 that lists the allowed statuses, and `?since=yesterday` one that asks for an ISO 8601 date.
+
+## Sorting
+
+`#[Sort]` names the keys a client may sort by. A key is its own column, or maps to one, as `'date' => 'created_at'` does:
+
+```php
+#[Sort(['title', 'date' => 'created_at'])]
+public string $sort = '-date',
+```
+
+The client sends keys separated by commas, with `-` in front for descending, as in `?sort=-date,title`. An unknown key, a repeated key, or anything else gets a 422 that lists the keys. Make the field nullable, with no default, to leave the order to your own `orderBy()` when the client sends none.
+
+Every order ends with `id`, in the last key's direction, so rows that tie on the sort keys always come back in the same order. That keeps [cursor pages](/database/pagination#cursor-pagination) from skipping or repeating rows. Name another unique column with `unique:`, or pass `unique: null` when your keys already order every row.
+
+<Note>
+Each database compares text its own way. SQLite and Postgres sort uppercase before lowercase by default, and MySQL's default collation ignores case. Set the column's collation to choose.
+</Note>
+
+## In the contract
+
+The OpenAPI document lists each filter as a query parameter, with a description of what it matches. The sort parameter gets a pattern that accepts exactly what the validator accepts, and its keys.
+
+The TypeScript client types the sort parameter by its keys, so a typo fails to compile:
+
+```ts
+await client.notesIndex({
+  status: ['draft'],
+  sort: '-date,title',  // Sort<"title" | "date">
+});
+
+// Type error: "id" isn't a sort key.
+await client.notesIndex({ sort: 'id' });
+```
+
+## Test it
+
+Send the query string as you would any other:
+
+```php
+$this->get('/notes', ['sort' => '-title'])
+    ->assertOk()
+    ->assertJsonPath('data.0.title', 'Zebra');
+
+$this->get('/notes', ['sort' => 'id'])
+    ->assertInvalid(['sort']);
+```
