@@ -109,6 +109,38 @@ public function index(PageInput $page): Page
 
 `paginate()` reads `?page=` and `cursorPaginate()` reads `?cursor=` from the request, and `PageInput` or `CursorInput` validates them and documents them in the OpenAPI document. `Output::list()` builds a plain list from any collection.
 
+## Filter and sort
+
+Use `Filterable` on a model to apply the same [`#[Filter]` and `#[Sort]` Input classes](/database/filtering) that Legaci's query builder takes:
+
+```php
+use Legaci\Eloquent\Filterable;
+
+class Note extends Model
+{
+    use Filterable;
+}
+```
+
+Then call `filter()` on the model's queries:
+
+```php
+#[Get('/notes', name: 'notes.index')]
+#[ListOf(NoteData::class)]
+public function index(
+    NoteQuery $query,
+    CursorInput $page,
+): CursorPage {
+    $notes = Note::with('author')
+        ->filter($query)
+        ->cursorPaginate($page->perPage);
+
+    return Output::cursorPage(NoteData::class, $notes);
+}
+```
+
+`filter()` applies each filter the client sent, and the sort order, with the same operators and meaning as the query builder's `filter()`, so one Input class works with either. It's a scope, so it works on relations too, as in `$user->notes()->filter($query)`. Columns are qualified with the model's table, so a filter stays unambiguous next to a join or the tenant scope.
+
 ## Lazy loading throws outside production
 
 Outside production, the bridge turns on Eloquent's strict mode. Lazy loading throws, because reading `$note->author` in a loop runs one query per note. So does reading an attribute the query didn't select, or mass-assigning one that isn't fillable. These mistakes then fail in tests instead of slowing production down. To choose for yourself, set `strict` in `config/eloquent.php`:
@@ -166,4 +198,4 @@ With [telemetry](/features/telemetry) on, each model query gets a client span un
 
 ## Versions
 
-`legaci/eloquent` needs PHP 8.2 or later, Laravel's `illuminate/database` 11, 12, or 13, and `legaci/framework` 0.12 to 0.15. Installing it brings in Laravel's `env()` helper, which takes the place of Legaci's. Both read the environment the same way, and the bridge installs the `vlucas/phpdotenv` package that Laravel's version needs.
+`legaci/eloquent` needs PHP 8.2 or later, Laravel's `illuminate/database` 11, 12, or 13, and `legaci/framework` 0.14 or 0.15. Installing it brings in Laravel's `env()` helper, which takes the place of Legaci's. Both read the environment the same way, and the bridge installs the `vlucas/phpdotenv` package that Laravel's version needs.
