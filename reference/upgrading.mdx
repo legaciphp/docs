@@ -2,7 +2,7 @@
 title: "Upgrade a Legaci app to a new release"
 sidebarTitle: "Upgrade guide"
 description: "What to change in your Legaci app for each release that needs it, from error bodies and config files to versioned routes and migrations."
-keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13", "0.14"]
+keywords: ["upgrade", "upgrading", "migration guide", "breaking changes", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "0.10", "0.11", "0.12", "0.13", "0.14", "0.15"]
 ---
 
 What to change in your app for each release that needs it. The [changelog](/reference/changelog) lists everything else.
@@ -184,3 +184,21 @@ Require the new version and run `composer update`:
 ```
 
 Nothing breaks. Regenerate your [TypeScript client](/contract/typescript-client) with `php legaci sdk:typescript` to get typed sort keys. The client now exports a `Sort` type, so rename any schema of your own called `Sort`. If you use `legaci/eloquent`, require `^0.2.2`, the first release that allows 0.14.
+
+## From 0.14 to 0.15
+
+Require the new version and run `composer update`:
+
+```json composer.json
+"legaci/framework": "^0.15"
+```
+
+If you use `legaci/eloquent`, require `^0.2.3`, the first release that allows 0.15.
+
+### PHP's own #[\Deprecated] on a route
+
+A route action, or its controller, with any attribute named `Deprecated` other than `Legaci\Routing\Attributes\Deprecated`, such as PHP 8.4's `#[\Deprecated]`, now throws when its routes are registered, since it would deprecate nothing. Import [Legaci's attribute](/contract/evolution#deprecate-a-route) instead.
+
+### Generated clients
+
+Regenerate your [TypeScript client](/contract/typescript-client) with `php legaci sdk:typescript`. Methods of a deprecated API version now say in their `@deprecated` note when it was deprecated and when it goes away.

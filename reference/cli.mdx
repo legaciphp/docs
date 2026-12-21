@@ -61,6 +61,7 @@ Each app has its own command-line tool, `php legaci`. `php legaci list` shows ev
 
 | Command | What it does |
 | --- | --- |
+| `openapi:diff openapi.json` | Lists the changes since an earlier OpenAPI document and exits with 1 when one can [break clients](/contract/evolution#catch-breaking-changes); `--against` compares two files |
 | `openapi:export` | Prints the OpenAPI document; `--output` writes it to a file, and `--api-version` picks a version |
 | `sdk:typescript` | Prints a typed TypeScript client; `--output` writes it to a file, and `--api-version` picks a version |
 

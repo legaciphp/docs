@@ -62,7 +62,8 @@
         "pages": [
           "contract/openapi",
           "contract/typescript-client",
-          "contract/versioning"
+          "contract/versioning",
+          "contract/evolution"
         ]
       },
       {

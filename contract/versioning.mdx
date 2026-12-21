@@ -47,4 +47,4 @@ Each version has its own OpenAPI document and TypeScript client, with the same m
 
 ## Deprecation and sunset
 
-A version with a `deprecated` date answers with a `Deprecation` header (RFC 9745), and one with a `sunset` date with a `Sunset` header (RFC 8594), on every response, errors included. Its operations are marked deprecated in its document, and its client's methods are marked `@deprecated`, so editors strike them through.
+A version with a `deprecated` date answers with a `Deprecation` header (RFC 9745), and one with a `sunset` date with a `Sunset` header (RFC 8594), on every response, errors included. Its operations are marked deprecated in its document, and its client's methods are marked `@deprecated`, so editors strike them through. To deprecate one route rather than a whole version, use [`#[Deprecated]`](/contract/evolution#deprecate-a-route).

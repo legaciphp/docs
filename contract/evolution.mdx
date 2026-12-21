@@ -1,0 +1,100 @@
+---
+title: "Change the contract without breaking clients"
+sidebarTitle: "Breaking changes"
+description: "Deprecate routes with standard Deprecation and Sunset headers, and fail CI with openapi:diff when a change would break the clients built from your last release."
+keywords: ["breaking changes", "deprecation", "Deprecated", "sunset", "openapi:diff", "contract", "compatibility", "CI"]
+---
+
+Legaci builds the API contract from your typed classes, so it can tell when a change would break the clients already using it. Deprecate what's going away, and let `openapi:diff` check every other change in CI.
+
+## Deprecate a route
+
+Put `#[Deprecated]` on an action, or on a controller to deprecate all its routes:
+
+```php
+use Legaci\Routing\Attributes\Deprecated;
+
+#[Get('/notes/search')]
+#[Deprecated(
+    since: '2026-12-21',
+    sunset: '2027-06-30',
+    link: 'https://example.com/changes',
+)]
+public function search(): array
+```
+
+`since` is when it was deprecated and `sunset` is when it goes away, both as `YYYY-MM-DD`. `link` is a page that says what to use instead. Only `since` is required. For a route defined in code, call `->deprecated('2026-12-21')`.
+
+<Warning>
+Import Legaci's attribute. PHP 8.4's own `#[\Deprecated]` only warns PHP code that calls the method, so Legaci refuses it, or any other attribute named `Deprecated`, on a route instead of ignoring it.
+</Warning>
+
+## What clients see
+
+Every response from the route, errors included, carries the standard headers:
+
+| Header | Says |
+| --- | --- |
+| `Deprecation` | when it was deprecated ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) |
+| `Sunset` | when it goes away ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) |
+| `Link` | where to read more, with `rel="deprecation"` |
+
+The [OpenAPI document](/contract/openapi) marks the operation deprecated, puts the dates in its description, and the sunset in `x-sunset`. The [TypeScript client](/contract/typescript-client) marks the method `@deprecated` with the same text, so editors strike it through:
+
+```ts
+/**
+ * GET /notes/search
+ * @deprecated Deprecated since 2026-12-21, and removed
+ *   on 2027-06-30. See https://example.com/changes.
+ */
+```
+
+A deprecated route in a deprecated [API version](/contract/versioning#deprecation-and-sunset) takes the earlier of each date.
+
+## Catch breaking changes
+
+Export the contract at each release and commit it. Then compare against it in CI:
+
+```bash
+# At each release
+php legaci openapi:export --output=openapi.json
+
+# In CI
+php legaci openapi:diff openapi.json
+```
+
+`openapi:diff` lists every change since that document, and exits with 1 when one can break existing clients:
+
+```text
+Breaking changes:
+  GET /notes · response 200: [].title: Can now be null.
+  POST /notes · request body: body: Now required.
+
+Compatible changes:
+  GET /notes · response 200: [].pinned: Added.
+
+2 changes can break existing clients.
+```
+
+`--against=other.json` compares two files instead of the app, and `--api-version=v1` checks one version's document.
+
+## What counts as breaking
+
+The diff reads each change the way a client sees it. A request may accept more than before, but not less. A response may promise less than before, but not more.
+
+| In a request, breaking | In a response, breaking |
+| --- | --- |
+| a new required field or parameter | a removed field |
+| a field that no longer accepts null | a field that can now be null |
+| a removed enum value | a field that may now be missing |
+| a lower maximum or higher minimum | a new enum value |
+| a removed [sort key](/database/filtering#sorting) | a changed type or format |
+| newly required auth or scopes | a success status that's gone |
+
+Removing a route breaks clients too, unless it was deprecated with a sunset date that has passed. Those removals are listed on their own and don't fail the check.
+
+Everything else passes and is listed: new routes, optional fields and parameters, new error statuses, and request fields the API no longer reads. A changed default passes with a note, since clients that leave the field out get different results.
+
+<Note>
+When a schema's `allOf` or `anyOf` changes shape in a way the diff can't check, it reports it as breaking and asks you to review it by hand.
+</Note>
